@@ -210,7 +210,7 @@ jobs:
           # images, which would silently drop compose health gating there.
           # Provenance attestations cannot be exported with them, so skip.
           provenance: false
-          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/platybill,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=false
+          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/platypus-bills,push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=false
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -265,11 +265,11 @@ jobs:
         run: |
           # shellcheck disable=SC2046  # word splitting is intended here
           docker buildx imagetools create \
-            -t ghcr.io/${{ github.repository_owner }}/platybill:sha-${{ env.SHORT_SHA }} \
-            -t ghcr.io/${{ github.repository_owner }}/platybill:main \
-            -t ghcr.io/${{ github.repository_owner }}/platybill:latest \
-            $(printf 'ghcr.io/${{ github.repository_owner }}/platybill@sha256:%s ' *)
+            -t ghcr.io/${{ github.repository_owner }}/platypus-bills:sha-${{ env.SHORT_SHA }} \
+            -t ghcr.io/${{ github.repository_owner }}/platypus-bills:main \
+            -t ghcr.io/${{ github.repository_owner }}/platypus-bills:latest \
+            $(printf 'ghcr.io/${{ github.repository_owner }}/platypus-bills@sha256:%s ' *)
 
       - name: Inspect image
         run: |
-          docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/platybill:sha-${{ env.SHORT_SHA }}
+          docker buildx imagetools inspect ghcr.io/${{ github.repository_owner }}/platypus-bills:sha-${{ env.SHORT_SHA }}

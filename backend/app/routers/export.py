@@ -120,7 +120,7 @@ def export_xlsx(
                         cell.data_type = "s"
     buf.seek(0)
 
-    filename = f"platybill-{year}.xlsx"
+    filename = f"platypus-bills-{year}.xlsx"
     return StreamingResponse(
         buf,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -246,7 +246,7 @@ def export_json(
         content=json.dumps(payload, indent=2),
         media_type="application/json",
         headers={
-            "Content-Disposition": f'attachment; filename="platybill-backup-{datetime.now(timezone.utc).date()}.json"'
+            "Content-Disposition": f'attachment; filename="platypus-bills-backup-{datetime.now(timezone.utc).date()}.json"'
         },
     )
 

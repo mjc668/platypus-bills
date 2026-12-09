@@ -1,7 +1,7 @@
 services:
   app:
-    image: ghcr.io/mjc668/platybill:${PLATYBILL_TAG:-latest}
-    container_name: platybill
+    image: ghcr.io/mjc668/platypus-bills:${PLATYPUS_BILLS_TAG:-latest}
+    container_name: platypus-bills
     restart: unless-stopped
     env_file: .env
     # Locked-down compose path: the image's unprivileged user (10001) owns a
@@ -14,15 +14,15 @@ services:
       # /api — the container proxies /api internally.
       - "127.0.0.1:3010:3010"
     volumes:
-      - platybill_data:/data
+      - platypus-bills_data:/data
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
 
   demo-data:
-    image: ghcr.io/mjc668/platybill:${PLATYBILL_TAG:-latest}
-    container_name: platybill-demo-data
+    image: ghcr.io/mjc668/platypus-bills:${PLATYPUS_BILLS_TAG:-latest}
+    container_name: platypus-bills-demo-data
     profiles: ["demo"]
     depends_on:
       app:
@@ -38,4 +38,4 @@ services:
       - no-new-privileges:true
 
 volumes:
-  platybill_data:
+  platypus-bills_data:

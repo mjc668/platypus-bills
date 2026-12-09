@@ -324,8 +324,8 @@ def test_jwt_contains_security_claims(client):
     assert r.status_code == 201
     assert "access_token" not in r.json()
     payload = decode_token(r.cookies["access_token"])
-    assert payload["iss"] == "platybill-backend"
-    assert payload["aud"] == "platybill"
+    assert payload["iss"] == "platypus-bills-backend"
+    assert payload["aud"] == "platypus-bills"
     assert payload["iat"]
     assert payload["exp"]
     assert payload["jti"]

@@ -1,5 +1,5 @@
 ---
-project: platybill
+project: platypus-bills
 version: 1
 status: draft
 created: 2026-06-11
@@ -9,7 +9,7 @@ main_goal: low-complexity
 top_blocker: none
 ---
 
-# Roadmap: Platybill
+# Roadmap: platypus-bills
 
 > Derived from `context/foundation/prd.md` (v1) + auto-researched codebase baseline.
 > Edit-in-place; archive when superseded.
@@ -17,7 +17,7 @@ top_blocker: none
 
 ## Vision recap
 
-Platybill replaces the household spreadsheet with a web app that automates the
+platypus-bills replaces the household spreadsheet with a web app that automates the
 tedious, error-prone parts: each month's payment instance is generated automatically,
 the dashboard shows what's upcoming and overdue at a glance, and family members can
 mark bills paid from any device. Unlike subscription-based tools (YNAB, Mint), it

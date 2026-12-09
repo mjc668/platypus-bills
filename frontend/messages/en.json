@@ -55,7 +55,7 @@
         "signedInAs": "Signed in as"
     },
     "Dashboard": {
-        "title": "Welcome to Platybill",
+        "title": "Welcome to platypus-bills",
         "subtitle": "Manage your household bills in one place.",
         "paymentsTitle": "Payments",
         "paymentsDesc": "View and mark this month's bills as paid",
@@ -298,7 +298,7 @@
     },
     "DeleteBillDialog": {
         "title": "Delete “{billName}”?",
-        "description": "This removes the bill and hides its payments everywhere in Platybill. The data stays in your database and is kept in backups.",
+        "description": "This removes the bill and hides its payments everywhere in platypus-bills. The data stays in your database and is kept in backups.",
         "cancel": "Cancel",
         "delete": "Delete",
         "deleting": "Deleting…"
@@ -521,7 +521,7 @@
     "BackupButton": {
         "ariaLabel": "Download backup",
         "dialogTitle": "Download Backup",
-        "dialogDescription": "This will download a complete copy of all Platybill data — bill templates, payment history, and user accounts. Store the file securely.",
+        "dialogDescription": "This will download a complete copy of all platypus-bills data — bill templates, payment history, and user accounts. Store the file securely.",
         "cancel": "Cancel",
         "confirm": "Download",
         "downloading": "Downloading…",
@@ -625,7 +625,7 @@
             "masterToggle": "Enable notifications",
             "setupTitle": "How to install and connect Apprise",
             "setupAppriseIntro": "Apprise is the primary delivery channel. Run an Apprise API gateway and set APPRISE_BASE_URL in the backend .env — the gateway can hold the target URLs itself.",
-            "setupGatewayNote": "Recommended images: caronc/apprise or lscr.io/linuxserver/apprise-api. Note: apprise-go is CLI-only with no HTTP server, so it needs a wrapper before Platybill can call it.",
+            "setupGatewayNote": "Recommended images: caronc/apprise or lscr.io/linuxserver/apprise-api. Note: apprise-go is CLI-only with no HTTP server, so it needs a wrapper before platypus-bills can call it.",
             "setupMinimalLabel": "1. Start the gateway, then set the minimum (.env)",
             "setupOptionalLabel": "2. Optional: targets or a saved key (.env)",
             "setupReachability": "The backend container must be able to reach the gateway — use the host IP or a shared Docker network (localhost points at the backend itself). Then use Send test notification above.",
@@ -670,7 +670,7 @@
             "passwordSetLabel": "Password (set — enter a new one to replace)",
             "passwordSetPlaceholder": "Leave blank to keep the saved password",
             "fromLabel": "From address (optional)",
-            "fromPlaceholder": "platybill@example.com",
+            "fromPlaceholder": "platypus-bills@example.com",
             "tlsLabel": "Use STARTTLS",
             "save": "Save",
             "saved": "Saved.",
@@ -678,7 +678,7 @@
         },
         "apprise": {
             "title": "Apprise",
-            "description": "Primary delivery channel when set — Platybill posts to an Apprise API gateway, which fans out to your services.",
+            "description": "Primary delivery channel when set — platypus-bills posts to an Apprise API gateway, which fans out to your services.",
             "baseUrlLabel": "Gateway URL",
             "timeoutLabel": "Timeout (seconds)",
             "urlsLabel": "Target URLs (optional)",
@@ -744,7 +744,7 @@
         },
         "backup": {
             "title": "Backup Data",
-            "description": "Download a complete copy of all your Platybill data as a JSON file."
+            "description": "Download a complete copy of all your platypus-bills data as a JSON file."
         },
         "restore": {
             "title": "Restore Data",

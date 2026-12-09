@@ -94,7 +94,7 @@ export function InstallAppTile() {
             Phone App & Installation
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Install Platybill to your phone&apos;s home screen
+            Install platypus-bills to your phone&apos;s home screen
           </p>
         </div>
       </div>
@@ -104,13 +104,13 @@ export function InstallAppTile() {
           <div className="flex items-center gap-2.5 rounded-lg bg-emerald-50 px-3 py-2.5 text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">
             <CheckCircle2 size={18} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span className="font-medium text-xs sm:text-sm">
-              Platybill is installed and running in standalone app mode.
+              platypus-bills is installed and running in standalone app mode.
             </span>
           </div>
         ) : installPrompt ? (
           <div className="space-y-3">
             <p className="text-xs sm:text-sm">
-              Install Platybill on your device for fast access, full-screen viewing, and an app icon on your home screen.
+              Install platypus-bills on your device for fast access, full-screen viewing, and an app icon on your home screen.
             </p>
             <button
               onClick={handleInstallClick}
@@ -123,7 +123,7 @@ export function InstallAppTile() {
         ) : isIos ? (
           <div className="space-y-2 text-xs sm:text-sm">
             <p className="font-medium text-slate-700 dark:text-slate-200">
-              To install Platybill on your iPhone or iPad:
+              To install platypus-bills on your iPhone or iPad:
             </p>
             <ol className="list-decimal list-inside space-y-1.5 text-slate-600 dark:text-slate-400">
               <li className="flex items-center gap-1.5">
@@ -144,13 +144,13 @@ export function InstallAppTile() {
         ) : (
           <div className="space-y-2 text-xs sm:text-sm">
             <p>
-              To install Platybill as a phone app, open your browser menu (⋮) and tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
+              To install platypus-bills as a phone app, open your browser menu (⋮) and tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.
             </p>
           </div>
         )}
 
         <div className="pt-2 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs text-slate-400 dark:text-slate-500">
-          <span>Platybill PWA</span>
+          <span>platypus-bills PWA</span>
           <span>Version: {APP_VERSION}</span>
         </div>
       </div>

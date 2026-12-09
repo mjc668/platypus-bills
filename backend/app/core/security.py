@@ -6,8 +6,8 @@ import jwt
 
 from app.core.config import settings
 
-_JWT_ISSUER = "platybill-backend"
-_JWT_AUDIENCE = "platybill"
+_JWT_ISSUER = "platypus-bills-backend"
+_JWT_AUDIENCE = "platypus-bills"
 
 _COMMON_PASSWORDS: frozenset[str] = frozenset(
     {

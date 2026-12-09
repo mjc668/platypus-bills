@@ -42,62 +42,62 @@ _BODIES: dict[tuple[str, str], str] = {
     ("2_days_before", "en"): (
         "This is a reminder that {bill_name} is due in 2 days ({due_date}).\n"
         "Amount: {amount} {currency}\n\n"
-        "Manage your reminders in the Platybill app."
+        "Manage your reminders in the platypus-bills app."
     ),
     ("2_days_before", "pl"): (
         "Przypominamy, że {bill_name} jest płatne za 2 dni ({due_date}).\n"
         "Kwota: {amount} {currency}\n\n"
-        "Zarządzaj przypomnieniami w aplikacji Platybill."
+        "Zarządzaj przypomnieniami w aplikacji platypus-bills."
     ),
     ("2_days_before", "de"): (
         "Erinnerung: {bill_name} ist in 2 Tagen fällig ({due_date}).\n"
         "Betrag: {amount} {currency}\n\n"
-        "Verwalten Sie Ihre Erinnerungen in der Platybill App."
+        "Verwalten Sie Ihre Erinnerungen in der platypus-bills App."
     ),
     ("upcoming", "en"): (
         "This is a reminder that {bill_name} is due tomorrow ({due_date}).\n"
         "Amount: {amount} {currency}\n\n"
-        "Manage your reminders in the Platybill app."
+        "Manage your reminders in the platypus-bills app."
     ),
     ("upcoming", "pl"): (
         "Przypominamy, że {bill_name} jest płatne jutro ({due_date}).\n"
         "Kwota: {amount} {currency}\n\n"
-        "Zarządzaj przypomnieniami w aplikacji Platybill."
+        "Zarządzaj przypomnieniami w aplikacji platypus-bills."
     ),
     ("upcoming", "de"): (
         "Erinnerung: {bill_name} ist morgen fällig ({due_date}).\n"
         "Betrag: {amount} {currency}\n\n"
-        "Verwalten Sie Ihre Erinnerungen in der Platybill App."
+        "Verwalten Sie Ihre Erinnerungen in der platypus-bills App."
     ),
     ("on_day", "en"): (
         "{bill_name} is due today ({due_date}).\n"
         "Amount: {amount} {currency}\n\n"
-        "Manage your reminders in the Platybill app."
+        "Manage your reminders in the platypus-bills app."
     ),
     ("on_day", "pl"): (
         "{bill_name} jest płatne dzisiaj ({due_date}).\n"
         "Kwota: {amount} {currency}\n\n"
-        "Zarządzaj przypomnieniami w aplikacji Platybill."
+        "Zarządzaj przypomnieniami w aplikacji platypus-bills."
     ),
     ("on_day", "de"): (
         "{bill_name} ist heute fällig ({due_date}).\n"
         "Betrag: {amount} {currency}\n\n"
-        "Verwalten Sie Ihre Erinnerungen in der Platybill App."
+        "Verwalten Sie Ihre Erinnerungen in der platypus-bills App."
     ),
     ("1_day_after", "en"): (
         "{bill_name} was due yesterday ({due_date}) and remains unpaid.\n"
         "Amount: {amount} {currency}\n\n"
-        "Manage your reminders in the Platybill app."
+        "Manage your reminders in the platypus-bills app."
     ),
     ("1_day_after", "pl"): (
         "{bill_name} było płatne wczoraj ({due_date}) i nadal nie zostało opłacone.\n"
         "Kwota: {amount} {currency}\n\n"
-        "Zarządzaj przypomnieniami w aplikacji Platybill."
+        "Zarządzaj przypomnieniami w aplikacji platypus-bills."
     ),
     ("1_day_after", "de"): (
         "{bill_name} war gestern fällig ({due_date}) und ist noch unbezahlt.\n"
         "Betrag: {amount} {currency}\n\n"
-        "Verwalten Sie Ihre Erinnerungen in der Platybill App."
+        "Verwalten Sie Ihre Erinnerungen in der platypus-bills App."
     ),
 }
 
@@ -161,9 +161,9 @@ def send_reminder_email(
 
 
 _SUMMARY_SUBJECTS: dict[str, str] = {
-    "en": "Monthly summary for {month_label} — Platybill",
-    "pl": "Miesięczne podsumowanie za {month_label} — Platybill",
-    "de": "Monatliche Zusammenfassung für {month_label} — Platybill",
+    "en": "Monthly summary for {month_label} — platypus-bills",
+    "pl": "Miesięczne podsumowanie za {month_label} — platypus-bills",
+    "de": "Monatliche Zusammenfassung für {month_label} — platypus-bills",
 }
 
 _SUMMARY_HEADINGS: dict[str, dict[str, str]] = {
@@ -181,7 +181,7 @@ _SUMMARY_HEADINGS: dict[str, dict[str, str]] = {
         "nothing_unpaid": "All bills are paid — great job!",
         "total_paid": "Total paid",
         "total_outstanding": "Total outstanding",
-        "footer": "Manage your bills in the Platybill app.",
+        "footer": "Manage your bills in the platypus-bills app.",
     },
     "pl": {
         "intro": "Oto podsumowanie płatności za {month_label}.",
@@ -197,7 +197,7 @@ _SUMMARY_HEADINGS: dict[str, dict[str, str]] = {
         "nothing_unpaid": "Wszystkie rachunki są opłacone — świetna robota!",
         "total_paid": "Łącznie zapłacono",
         "total_outstanding": "Łącznie do zapłaty",
-        "footer": "Zarządzaj rachunkami w aplikacji Platybill.",
+        "footer": "Zarządzaj rachunkami w aplikacji platypus-bills.",
     },
     "de": {
         "intro": "Hier ist Ihre Zahlungsübersicht für {month_label}.",
@@ -213,7 +213,7 @@ _SUMMARY_HEADINGS: dict[str, dict[str, str]] = {
         "nothing_unpaid": "Alle Rechnungen sind bezahlt — gut gemacht!",
         "total_paid": "Gesamt bezahlt",
         "total_outstanding": "Gesamt ausstehend",
-        "footer": "Verwalten Sie Ihre Rechnungen in der Platybill App.",
+        "footer": "Verwalten Sie Ihre Rechnungen in der platypus-bills App.",
     },
 }
 
@@ -414,26 +414,26 @@ def build_monthly_summary_text(
 
 
 _RESET_SUBJECTS: dict[str, str] = {
-    "en": "Reset your Platybill password",
-    "pl": "Zresetuj hasło Platybill",
-    "de": "Platybill Passwort zurücksetzen",
+    "en": "Reset your platypus-bills password",
+    "pl": "Zresetuj hasło platypus-bills",
+    "de": "platypus-bills Passwort zurücksetzen",
 }
 
 _RESET_BODIES: dict[str, str] = {
     "en": (
-        "You requested a password reset for your Platybill account.\n\n"
+        "You requested a password reset for your platypus-bills account.\n\n"
         "Click the link below to set a new password (valid for {expires_label}):\n"
         "{reset_url}\n\n"
         "If you did not request this, you can ignore this email — your password will not change."
     ),
     "pl": (
-        "Zostało złożone żądanie zresetowania hasła do konta Platybill.\n\n"
+        "Zostało złożone żądanie zresetowania hasła do konta platypus-bills.\n\n"
         "Kliknij poniższy link, aby ustawić nowe hasło (ważny przez {expires_label}):\n"
         "{reset_url}\n\n"
         "Jeśli nie prosiłeś o reset hasła, zignoruj tę wiadomość — Twoje hasło pozostanie bez zmian."
     ),
     "de": (
-        "Sie haben eine Passwortzurücksetzung für Ihr Platybill-Konto angefordert.\n\n"
+        "Sie haben eine Passwortzurücksetzung für Ihr platypus-bills-Konto angefordert.\n\n"
         "Klicken Sie auf den folgenden Link, um ein neues Passwort festzulegen (gültig für {expires_label}):\n"
         "{reset_url}\n\n"
         "Falls Sie diese Anforderung nicht gestellt haben, können Sie diese E-Mail ignorieren — Ihr Passwort bleibt unverändert."
@@ -519,9 +519,9 @@ def send_monthly_summary_email(
 
 
 _DIGEST_SUBJECTS: dict[str, str] = {
-    "en": "Due in the next {days} days — Platybill",
-    "pl": "Terminy na najbliższe {days} dni — Platybill",
-    "de": "Fällig in den nächsten {days} Tagen — Platybill",
+    "en": "Due in the next {days} days — platypus-bills",
+    "pl": "Terminy na najbliższe {days} dni — platypus-bills",
+    "de": "Fällig in den nächsten {days} Tagen — platypus-bills",
 }
 
 _DIGEST_HEADINGS: dict[str, dict[str, str]] = {
@@ -531,7 +531,7 @@ _DIGEST_HEADINGS: dict[str, dict[str, str]] = {
         "upcoming_header": "Due soon",
         "nothing": "Nothing is due — all clear!",
         "total": "Total due",
-        "footer": "Manage your bills in the Platybill app.",
+        "footer": "Manage your bills in the platypus-bills app.",
     },
     "pl": {
         "intro": "Oto co jest do zapłaty w ciągu najbliższych {days} dni.",
@@ -539,7 +539,7 @@ _DIGEST_HEADINGS: dict[str, dict[str, str]] = {
         "upcoming_header": "Wkrótce",
         "nothing": "Nic nie jest do zapłaty — wszystko na bieżąco!",
         "total": "Łącznie do zapłaty",
-        "footer": "Zarządzaj rachunkami w aplikacji Platybill.",
+        "footer": "Zarządzaj rachunkami w aplikacji platypus-bills.",
     },
     "de": {
         "intro": "Das ist in den nächsten {days} Tagen fällig.",
@@ -547,7 +547,7 @@ _DIGEST_HEADINGS: dict[str, dict[str, str]] = {
         "upcoming_header": "Demnächst fällig",
         "nothing": "Nichts ist fällig — alles erledigt!",
         "total": "Gesamt fällig",
-        "footer": "Verwalten Sie Ihre Rechnungen in der Platybill App.",
+        "footer": "Verwalten Sie Ihre Rechnungen in der platypus-bills App.",
     },
 }
 
@@ -694,22 +694,22 @@ def send_upcoming_digest_email(
 
 
 _TEST_SUBJECTS: dict[str, str] = {
-    "en": "Platybill test notification",
-    "pl": "Powiadomienie testowe Platybill",
-    "de": "Platybill Testbenachrichtigung",
+    "en": "platypus-bills test notification",
+    "pl": "Powiadomienie testowe platypus-bills",
+    "de": "platypus-bills Testbenachrichtigung",
 }
 
 _TEST_BODIES: dict[str, str] = {
     "en": (
-        "This is a test notification from Platybill. "
+        "This is a test notification from platypus-bills. "
         "If you received it, email notifications are working."
     ),
     "pl": (
-        "To jest powiadomienie testowe z Platybill. "
+        "To jest powiadomienie testowe z platypus-bills. "
         "Jeśli je otrzymałeś, powiadomienia e-mail działają."
     ),
     "de": (
-        "Dies ist eine Testbenachrichtigung von Platybill. "
+        "Dies ist eine Testbenachrichtigung von platypus-bills. "
         "Wenn Sie sie erhalten haben, funktionieren die E-Mail-Benachrichtigungen."
     ),
 }

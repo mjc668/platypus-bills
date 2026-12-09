@@ -482,10 +482,14 @@ def test_confirm_matches_exact_due_date_for_multi_instance_month(client_db):
     bill_id = r.json()["id"]
 
     # Seed November 2026 — creates 2026-11-01, 2026-11-15, and 2026-11-29.
+    # Sync also emits later estimated instances, so scope to the month under test.
     sync_payments(client, token, "2026-11")
     instances = (
         db.query(PaymentInstance)
-        .filter(PaymentInstance.bill_id == bill_id)
+        .filter(
+            PaymentInstance.bill_id == bill_id,
+            PaymentInstance.due_date < date(2026, 12, 1),
+        )
         .order_by(PaymentInstance.due_date)
         .all()
     )

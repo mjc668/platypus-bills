@@ -1,4 +1,5 @@
 import ipaddress
+import os
 import warnings
 from urllib.parse import urlparse, urlsplit
 
@@ -13,11 +14,26 @@ _METADATA_HOSTS = frozenset(
 )
 _METADATA_SHARED_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 
+_DB_PATH = "/data/platypus-bills.db"
+_LEGACY_DB_PATH = "/data/platybill.db"
+
+
+def _default_database_url() -> str:
+    """SQLite location for fresh installs, honoring pre-rename deployments.
+
+    A database created before the rename is adopted as-is: silently starting
+    on an empty file would look like total data loss. Rename the file (or set
+    DATABASE_URL) to migrate onto the new name.
+    """
+    if not os.path.exists(_DB_PATH) and os.path.exists(_LEGACY_DB_PATH):
+        return f"sqlite:///{_LEGACY_DB_PATH}"
+    return f"sqlite:///{_DB_PATH}"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file="../.env", extra="ignore")
 
-    database_url: str = "sqlite:////data/platybill.db"
+    database_url: str = _default_database_url()
 
     # Root of the mounted data volume; import paths are confined to it.
     data_dir: str = "/data"
@@ -60,7 +76,7 @@ class Settings(BaseSettings):
 
     # WebAuthn (Passkeys / Biometrics)
     webauthn_rp_id: str | None = None
-    webauthn_rp_name: str = "Platybill"
+    webauthn_rp_name: str = "platypus-bills"
 
     # CORS — JSON array in env var, e.g. ALLOWED_ORIGINS=["https://app.example.com"]
     allowed_origins: list[str] = ["http://localhost:3010", "http://localhost:3000"]

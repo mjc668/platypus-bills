@@ -135,17 +135,17 @@ export default function ResetPasswordPage() {
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center gap-2">
           <Image
-            src="/platybill-logo-light.png"
-            alt="Platybill"
+            src="/platypus-bills-logo-light.png"
+            alt="platypus-bills"
             width={104}
             height={104}
             className="rounded-2xl shadow-md dark:hidden"
             priority
           />
-          <Image src="/platybill-logo.png" alt="Platybill" width={104} height={104} className="hidden rounded-2xl shadow-md dark:block" priority />
+          <Image src="/platypus-bills-logo.png" alt="platypus-bills" width={104} height={104} className="hidden rounded-2xl shadow-md dark:block" priority />
           <h1 className="text-2xl tracking-tight">
-            <span className="font-normal text-slate-800 dark:text-slate-100">Platy</span>
-            <span className="font-bold text-blue-600 dark:text-blue-400">bill</span>
+            <span className="font-normal text-slate-800 dark:text-slate-100">platypus</span>
+            <span className="font-bold text-blue-600 dark:text-blue-400">-bills</span>
             <span className="inline-block w-2 h-2 rounded-full bg-[#dfa90c] ml-1 align-baseline" />
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">

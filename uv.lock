@@ -492,7 +492,7 @@ wheels = [
 ]
 
 [[package]]
-name = "platybill"
+name = "platypus-bills"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [

@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Platybill",
-    short_name: "Platybill",
+    name: "platypus-bills",
+    short_name: "platypus",
     description: "Household bill tracking made simple",
     start_url: "/dashboard",
     display: "standalone",

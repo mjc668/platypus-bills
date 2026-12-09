@@ -37,20 +37,20 @@ def test_resolve_rp_id_and_origins():
 
     req = SimpleNamespace(
         headers={
-            "host": "my-platybill.domain.local:3010",
+            "host": "my-platypus-bills.domain.local:3010",
             "origin": "https://evil.example.com",
         },
-        base_url="http://my-platybill.domain.local:3010/",
+        base_url="http://my-platypus-bills.domain.local:3010/",
         url=SimpleNamespace(
-            scheme="http", hostname="my-platybill.domain.local", port=3010
+            scheme="http", hostname="my-platypus-bills.domain.local", port=3010
         ),
     )
     rp_id = resolve_rp_id(req)  # type: ignore
-    assert rp_id == "my-platybill.domain.local"
+    assert rp_id == "my-platypus-bills.domain.local"
 
     origins = resolve_expected_origins(req)  # type: ignore
     assert "https://evil.example.com" not in origins
-    assert "http://my-platybill.domain.local:3010" in origins
+    assert "http://my-platypus-bills.domain.local:3010" in origins
 
     with (
         patch.object(settings, "environment", "production"),
@@ -60,7 +60,7 @@ def test_resolve_rp_id_and_origins():
         assert resolve_rp_id(req) == "bills.example.com"  # type: ignore
         prod_origins = resolve_expected_origins(req)  # type: ignore
         assert "https://bills.example.com" in prod_origins
-        assert "http://my-platybill.domain.local:3010" not in prod_origins
+        assert "http://my-platypus-bills.domain.local:3010" not in prod_origins
         assert "https://evil.example.com" not in prod_origins
 
 
@@ -80,7 +80,7 @@ def test_register_options_returns_valid_webauthn_options(client):
     opts = data["options"]
     assert "challenge" in opts
     assert "rp" in opts
-    assert opts["rp"]["name"] == "Platybill"
+    assert opts["rp"]["name"] == "platypus-bills"
     assert "user" in opts
     assert opts["user"]["name"] == "passkey-reg@test.com"
     assert "pubKeyCredParams" in opts

@@ -50,9 +50,9 @@ from app.services.reminder_job import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-_TEST_NOTIFICATION_TITLE = "Platybill test notification"
+_TEST_NOTIFICATION_TITLE = "platypus-bills test notification"
 _TEST_NOTIFICATION_BODY = (
-    "This is a test notification from Platybill. "
+    "This is a test notification from platypus-bills. "
     "If you can read this, notifications are working."
 )
 

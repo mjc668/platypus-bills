@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Platybill container entrypoint.
+# platypus-bills container entrypoint.
 #
 # Runs the app as a single container: permission setup, JWT secret
 # persistence, a pre-migration SQLite backup, Alembic migrations and then
@@ -12,19 +12,30 @@
 set -euo pipefail
 
 DATA_DIR="${DATA_DIR:-/data}"
-DB_PATH="${DB_PATH:-$DATA_DIR/platybill.db}"
+DB_PATH="${DB_PATH:-$DATA_DIR/platypus-bills.db}"
 BACKUP_DIR="$DATA_DIR/backups"
 BACKUP_KEEP="${BACKUP_KEEP:-10}"
 APP_USER="appuser"
 VENV="/backend/.venv"
 
-log() { printf '[platybill] %s\n' "$*"; }
+log() { printf '[platypus-bills] %s\n' "$*"; }
 
 mkdir -p "$DATA_DIR" "$BACKUP_DIR" 2>/dev/null || {
   log "ERROR: cannot create $DATA_DIR — check the volume permissions"
   log "       (bind mounts: chown to PUID/PGID, or 10001:10001 for compose)"
   exit 1
 }
+
+# An explicit DATABASE_URL wins; otherwise adopt a pre-rename database so the
+# pre-migration snapshot and the app always point at the same file.
+if [ -n "${DATABASE_URL:-}" ]; then
+  case "$DATABASE_URL" in
+    sqlite:///*) DB_PATH="${DATABASE_URL#sqlite:///}" ;;
+  esac
+elif [ ! -f "$DB_PATH" ] && [ -f "$DATA_DIR/platybill.db" ]; then
+  DB_PATH="$DATA_DIR/platybill.db"
+  log "Adopting pre-rename database $DB_PATH"
+fi
 
 RUN_AS=()
 SUPERVISOR_USER=""
@@ -138,5 +149,5 @@ EOF
   if [ -n "$SUPERVISOR_USER" ]; then echo "$SUPERVISOR_USER"; fi
 } >"$SUPERVISOR_CONF"
 
-log "Starting Platybill on port 3010"
+log "Starting platypus-bills on port 3010"
 exec supervisord -c "$SUPERVISOR_CONF"

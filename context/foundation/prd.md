@@ -15,7 +15,7 @@ timeline_budget:
   after_hours_only: true
 ---
 
-# Platybill — Product Requirements Document
+# platypus-bills — Product Requirements Document
 
 ## Vision & Problem Statement
 
@@ -215,7 +215,7 @@ household finance manager does not need to check the dashboard proactively.
 
 ### Localisation
 
-- FR-016: The UI ships in English only for the Platybill launch; the language switcher and
+- FR-016: The UI ships in English only for the platypus-bills launch; the language switcher and
   the Polish/German translations are stripped for now. Priority: could-have (deferred)
   > Socratic: The 3.1.x line shipped en/pl/de; keeping one locale during the SQLite +
   > rebrand relaunch cuts surface area. Backend reminder emails still carry en/pl/de
@@ -236,7 +236,7 @@ household finance manager does not need to check the dashboard proactively.
 
 ## Business Logic
 
-Platybill automatically derives the status of each payment and creates the next recurring
+platypus-bills automatically derives the status of each payment and creates the next recurring
 instance without user intervention: given a bill's due date and whether it has been marked
 paid, the system classifies the instance as upcoming, overdue, or paid — and when a
 recurring instance is marked paid, the system produces the next period's instance from the
@@ -274,7 +274,7 @@ by the household. Each registrant gets a fully isolated data partition.
 
 ## Non-Goals
 
-- **No budgeting or savings goals.** Platybill tracks bills and payments only; it does
+- **No budgeting or savings goals.** platypus-bills tracks bills and payments only; it does
   not advise on budget allocation, savings targets, or financial planning.
 
 - **No bank or card integrations.** No automatic transaction import of any kind (no open

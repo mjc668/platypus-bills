@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Platybill SQLite backup script.
+# platypus-bills SQLite backup script.
 #
 # Usage: chmod +x backup.sh && ./backup.sh
 #
@@ -26,9 +26,9 @@ BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-30}"
 
 mkdir -p "$BACKUP_DIR"
 
-BACKUP_FILE="$BACKUP_DIR/platybill-$(date +%Y%m%d-%H%M%S).db.gz"
+BACKUP_FILE="$BACKUP_DIR/platypus-bills-$(date +%Y%m%d-%H%M%S).db.gz"
 TMP_FILE="$BACKUP_FILE.tmp"
-TMP_DB="/tmp/platybill-backup.db"
+TMP_DB="/tmp/platypus-bills-backup.db"
 
 # Never leave a partial archive behind on failure.
 cleanup() {
@@ -38,10 +38,14 @@ cleanup() {
 trap cleanup EXIT
 
 docker compose -f "$COMPOSE_FILE" exec -T app python - "$TMP_DB" <<'PY'
+import os
 import sqlite3
 import sys
 
-source = sqlite3.connect("/data/platybill.db")
+# Fresh installs use the new name; pre-rename deployments keep their file.
+candidates = ["/data/platypus-bills.db", "/data/platybill.db"]
+db_path = next((p for p in candidates if os.path.exists(p)), candidates[0])
+source = sqlite3.connect(db_path)
 target = sqlite3.connect(sys.argv[1])
 with target:
     source.backup(target)
@@ -56,6 +60,6 @@ gzip -t "$TMP_FILE"
 
 mv "$TMP_FILE" "$BACKUP_FILE"
 
-find "$BACKUP_DIR" -name 'platybill-*.db.gz' -mtime +"$BACKUP_KEEP_DAYS" -delete
+find "$BACKUP_DIR" \( -name 'platypus-bills-*.db.gz' -o -name 'platybill-*.db.gz' \) -mtime +"$BACKUP_KEEP_DAYS" -delete
 
 echo "Backup written: $BACKUP_FILE"

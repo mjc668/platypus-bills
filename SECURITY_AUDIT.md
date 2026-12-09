@@ -1,4 +1,4 @@
-# Security & Functionality Audit — Platybill
+# Security & Functionality Audit — platypus-bills
 
 Date: 2026-05-21 (audit performed against current working tree)
 

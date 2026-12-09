@@ -1,4 +1,4 @@
-# E2E Testing Rules — Platybill
+# E2E Testing Rules — platypus-bills
 
 ## Locator strategy
 - Use `getByRole`, `getByLabel`, `getByText` as primary locators.

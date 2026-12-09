@@ -21,7 +21,7 @@ def test_notification_settings_round_trip(client):
                 "user": "bot@example.com",
                 "password": "s3cret",
                 "use_tls": True,
-                "from_addr": "platybill@example.com",
+                "from_addr": "platypus-bills@example.com",
             },
             "apprise": {"base_url": "http://apprise.test:8000"},
         },

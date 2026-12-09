@@ -31,15 +31,15 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Platybill",
+  title: "platypus-bills",
   description: "Household bill tracking made simple",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Platybill",
+    title: "platypus",
   },
   icons: {
-    icon: "/platybill-logo.png",
+    icon: "/platypus-bills-logo.png",
     apple: "/icon-192.png",
   },
 };

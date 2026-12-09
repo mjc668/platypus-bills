@@ -338,26 +338,48 @@ def test_confirming_any_import_draft_creates_at_most_one_instance(client_db):
                 headers=auth(token),
             )
             assert r.status_code == 200, r.text
-            assert db.query(PaymentInstance).count() == before + 1
+            # Bills pre-generate the current and upcoming periods, so confirming a
+            # draft can reuse an existing instance. Either way a draft must never
+            # add more than the single instance it represents.
+            assert db.query(PaymentInstance).count() - before in (0, 1)
 
         mock_gen.assert_not_called()
         mock_ensure.assert_not_called()
 
     assert (
         db.query(PaymentInstance)
-        .filter(PaymentInstance.bill_id == monthly_bill["id"])
+        .filter(
+            PaymentInstance.bill_id == monthly_bill["id"],
+            PaymentInstance.due_date == date(2026, 12, 15),
+        )
         .count()
         == 1
     )
     assert (
         db.query(PaymentInstance)
-        .filter(PaymentInstance.bill_id == weekly_bill["id"])
+        .filter(
+            PaymentInstance.bill_id == weekly_bill["id"],
+            PaymentInstance.due_date == date(2026, 12, 1),
+        )
         .count()
         == 1
     )
     assert (
         db.query(PaymentInstance)
-        .filter(PaymentInstance.bill_id == one_off_bill["id"])
+        .filter(
+            PaymentInstance.bill_id == one_off_bill["id"],
+            PaymentInstance.due_date == date(2026, 12, 20),
+        )
+        .count()
+        == 1
+    )
+    # The ad-hoc draft lands as a bill-less instance, exactly once.
+    assert (
+        db.query(PaymentInstance)
+        .filter(
+            PaymentInstance.bill_id.is_(None),
+            PaymentInstance.due_date == date(2026, 12, 6),
+        )
         .count()
         == 1
     )

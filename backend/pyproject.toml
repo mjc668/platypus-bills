@@ -1,7 +1,7 @@
 [project]
-name = "platybill-backend"
+name = "platypus-bills-backend"
 version = "0.0.0"
-description = "Platybill backend — FastAPI + SQLAlchemy + Alembic"
+description = "platypus-bills backend — FastAPI + SQLAlchemy + Alembic"
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.18.4",
