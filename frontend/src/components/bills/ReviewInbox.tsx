@@ -469,6 +469,39 @@ function EstimateRow({
   );
 }
 
+interface SplitPaymentSummary {
+  role: "down_payment" | "subsequent";
+  firstPercentage: number | null;
+  firstWeekday: string | null;
+  subsequentCadence: string | null;
+  subsequentWeekday: string | null;
+}
+
+function parseSplitPaymentMeta(raw: unknown): SplitPaymentSummary | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const role = obj.role;
+  if (role !== "down_payment" && role !== "subsequent") return null;
+  const first =
+    obj.first_payment && typeof obj.first_payment === "object"
+      ? (obj.first_payment as Record<string, unknown>)
+      : null;
+  const subsequent =
+    obj.subsequent_payments && typeof obj.subsequent_payments === "object"
+      ? (obj.subsequent_payments as Record<string, unknown>)
+      : null;
+  return {
+    role,
+    firstPercentage:
+      typeof first?.percentage === "number" ? first.percentage : null,
+    firstWeekday: typeof first?.weekday === "string" ? first.weekday : null,
+    subsequentCadence:
+      typeof subsequent?.cadence === "string" ? subsequent.cadence : null,
+    subsequentWeekday:
+      typeof subsequent?.weekday === "string" ? subsequent.weekday : null,
+  };
+}
+
 function ImportRow({
   draft,
   bills,
@@ -523,6 +556,17 @@ function ImportRow({
       (item): item is string => typeof item === "string" && item.trim().length > 0,
     );
   }, [draft.meta]);
+  const splitPayment = useMemo(
+    () => parseSplitPaymentMeta(draft.meta?.split_payment),
+    [draft.meta],
+  );
+  const splitCadenceLabel = useMemo(() => {
+    if (!splitPayment) return "";
+    const cadence = splitPayment.subsequentCadence ?? "subsequent";
+    return splitPayment.subsequentWeekday
+      ? `${cadence} (${splitPayment.subsequentWeekday})`
+      : cadence;
+  }, [splitPayment]);
 
   const eligibleBills = useMemo(
     () => (isAfterpay ? bills.filter((bill) => bill.frequency === "one_off") : bills),
@@ -673,6 +717,13 @@ function ImportRow({
               ) : (
                 <Badge tone="blue">{t("importBadge")}</Badge>
               )}
+              {splitPayment && (
+                <Badge tone="blue">
+                  {splitPayment.role === "down_payment"
+                    ? t("afterpaySplitDownPaymentBadge")
+                    : t("afterpaySplitSubsequentBadge")}
+                </Badge>
+              )}
               <span className="text-xs text-slate-400 dark:text-slate-500">
                 {t(`source.${draft.source}`)}
               </span>
@@ -687,6 +738,24 @@ function ImportRow({
                   {monthLabel(draft.period, locale)}
                 </p>
               )
+            )}
+            {splitPayment && splitPayment.firstPercentage !== null && (
+              <p
+                data-testid="split-payment-summary"
+                className="text-xs text-slate-500 dark:text-slate-400"
+              >
+                {splitPayment.role === "down_payment"
+                  ? t("afterpaySplitDownSummary", {
+                      percent: splitPayment.firstPercentage,
+                      weekday: splitPayment.firstWeekday ?? "",
+                      cadence: splitCadenceLabel,
+                    })
+                  : t("afterpaySplitSubsequentSummary", {
+                      percent: splitPayment.firstPercentage,
+                      weekday: splitPayment.firstWeekday ?? "",
+                      cadence: splitCadenceLabel,
+                    })}
+              </p>
             )}
             {metaWarnings.length > 0 && (
               <div className="mt-1 flex flex-col gap-1">

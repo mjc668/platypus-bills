@@ -273,7 +273,7 @@ def test_confirming_any_import_draft_creates_at_most_one_instance(client_db):
         frequency="weekly",
         interval_count=2,
         max_occurrences=4,
-        start_date="2026-12-01",
+        start_date="2030-12-01",
         due_day=None,
     )
     one_off_bill = _create_bill(
@@ -291,7 +291,7 @@ def test_confirming_any_import_draft_creates_at_most_one_instance(client_db):
         source_ref="upload:single-monthly",
         provider="Electricity",
         amount=Decimal("120.00"),
-        due_date=date(2026, 12, 15),
+        due_date=date(2030, 12, 15),
         matched_bill_id=monthly_bill["id"],
         meta=None,
     )
@@ -301,7 +301,7 @@ def test_confirming_any_import_draft_creates_at_most_one_instance(client_db):
         source_ref="upload:single-weekly",
         provider="Gym",
         amount=Decimal("40.00"),
-        due_date=date(2026, 12, 1),
+        due_date=date(2030, 12, 1),
         matched_bill_id=weekly_bill["id"],
         meta=None,
     )
@@ -309,14 +309,14 @@ def test_confirming_any_import_draft_creates_at_most_one_instance(client_db):
         db,
         user_id=user.id,
         source_ref="upload:single-bnpl-adhoc",
-        due_date=date(2026, 12, 6),
+        due_date=date(2030, 12, 6),
         meta=_LIVE_BNPL_META,
     )
     draft_bnpl_oneoff = _insert_draft(
         db,
         user_id=user.id,
         source_ref="upload:single-bnpl-oneoff",
-        due_date=date(2026, 12, 20),
+        due_date=date(2030, 12, 20),
         matched_bill_id=one_off_bill["id"],
         meta=_LIVE_BNPL_META,
     )

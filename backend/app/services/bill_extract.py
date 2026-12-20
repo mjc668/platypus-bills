@@ -29,6 +29,7 @@ from app.services.afterpay_parser import (
     ExtractedBnpl,
     InstallmentDetail,
     _parse_bnpl_date_checked,
+    parse_afterpay,
     parse_afterpay_installments_payload,
     parse_afterpay_orders_text,
     reconcile_date_weekday,
@@ -109,6 +110,20 @@ EXTRACTION_SCHEMA: dict[str, Any] = {
                         "type": ["string", "null"],
                         "description": "Counter text such as '3 of 4'",
                     },
+                    "down_payment_percent": {
+                        "type": ["number", "string", "null"],
+                        "description": (
+                            "Upfront down-payment percentage on the first payment "
+                            "when shown (e.g. 25 for '25% due today')"
+                        ),
+                    },
+                    "payment_note": {
+                        "type": ["string", "null"],
+                        "description": (
+                            "Optional payment status or cadence note verbatim "
+                            "(e.g. '25% due today', 'Paid today')"
+                        ),
+                    },
                 },
                 "required": ["merchant", "amount", "due_date"],
             },
@@ -135,14 +150,17 @@ _INSTRUCTIONS = (
     "is the payment due date in ISO format (YYYY-MM-DD), period is the billing "
     "period as YYYY-MM when present, currency is the ISO code when identifiable, "
     "and confidence is your confidence from 0 to 1. "
-    "If the document is a Buy Now Pay Later / Afterpay instalment list screenshot "
-    "(e.g. 'Your orders' or 'Upcoming payments' with multiple rows showing an "
-    "'n of 4' counter), DO NOT sum the rows into amount and DO NOT include header "
-    "totals ('Total you owe', 'Due in 15/30/60 days'). Instead populate "
-    "installments with one entry per complete visible row (skip partially cut-off "
-    "rows missing merchant, amount, or date), keeping each row's merchant verbatim, "
-    "instalment amount (strip 'Pay ' if shown), due_date string, and 'n of m' "
-    "counter (installment_number, total_installments, installment_label)."
+    "If the document is a Buy Now Pay Later / Afterpay instalment list or payment "
+    "schedule screenshot (e.g. 'Your orders', 'Upcoming payments', or an order "
+    "confirmation / split-payment schedule showing a first down payment on the "
+    "purchase day plus subsequent instalments), DO NOT sum the rows into amount "
+    "and DO NOT include header totals ('Total you owe', 'Due in 15/30/60 days', "
+    "'Order total'). Instead populate installments with one entry per complete "
+    "visible instalment (skip partially cut-off rows missing merchant, amount, or "
+    "date), keeping each row's merchant verbatim, instalment amount (strip 'Pay ' "
+    "if shown), due_date string, 'n of m' counter (installment_number, "
+    "total_installments, installment_label), and down_payment_percent / "
+    "payment_note when shown."
 )
 
 
@@ -471,6 +489,10 @@ def extract_items_from_text(
     text: str, *, config: LlmConfig, reference_date: date | None = None
 ) -> ExtractedDocument:
     bnpl_rows = parse_afterpay_orders_text(text, reference_date=reference_date)
+    if not bnpl_rows:
+        bnpl_email = parse_afterpay("", text, reference_date=reference_date)
+        if bnpl_email is not None and bnpl_email.installments:
+            bnpl_rows = bnpl_email.to_installment_rows()
     if bnpl_rows:
         return ExtractedDocument(
             bill=None,

@@ -536,8 +536,14 @@ def _find_bnpl_duplicate(
     for inst, bill in existing_instances:
         name = inst.label if inst.label else (bill.name if bill is not None else "")
         matches_instance = (
-            matched_bill_id is not None and inst.bill_id == matched_bill_id
-        ) or ("afterpay" in name.lower() and merchants_match(provider_name, name))
+            (matched_bill_id is not None and inst.bill_id == matched_bill_id)
+            or (
+                inst.bill_id is None
+                and bool(inst.label)
+                and merchants_match(provider_name, inst.label)
+            )
+            or ("afterpay" in name.lower() and merchants_match(provider_name, name))
+        )
         if matches_instance:
             conflict_name = name or provider_name
             return DuplicateMatch(
@@ -607,6 +613,61 @@ def _max_bytes() -> int:
     return settings.import_max_file_mb * 1024 * 1024
 
 
+def _create_bnpl_installment_drafts(
+    db: Session,
+    *,
+    user_id: int,
+    rows: list[BnplInstallmentRow],
+    source: ImportSource,
+    source_ref_prefix: str,
+    filename: str | None,
+    raw_text: str | None,
+    source_kind: str | None = None,
+) -> tuple[list[ImportDraft], int]:
+    """Create one pending draft per BNPL instalment row with two-tier deduplication."""
+    created: list[ImportDraft] = []
+    skipped = 0
+    for row_index, row in enumerate(rows):
+        extracted = ExtractedBill(
+            provider=f"Afterpay: {row.merchant}",
+            amount=row.amount,
+            currency=row.currency,
+            due_date=row.due_date,
+            period=row.due_date.strftime("%Y-%m"),
+            confidence=1.0,
+            raw_text=raw_text,
+        )
+        matched_bill_id = match_bill(db, user_id, extracted)
+        duplicate = _find_bnpl_duplicate(db, user_id, row, matched_bill_id)
+        if duplicate is not None and duplicate.exact:
+            skipped += 1
+            continue
+        meta = row.to_meta()
+        if source_kind is not None:
+            meta["source_kind"] = source_kind
+        if duplicate is not None:
+            meta["possible_duplicate"] = True
+            warnings = list(meta.get("warnings") or [])
+            if duplicate.description not in warnings:
+                warnings.append(duplicate.description)
+            meta["warnings"] = warnings
+        row_ref = f"{source_ref_prefix}{row_index}"
+        draft = create_draft(
+            db,
+            user_id=user_id,
+            source=source,
+            source_ref=row_ref,
+            filename=filename,
+            extracted=extracted,
+            meta=meta,
+        )
+        if draft is None:
+            skipped += 1
+        else:
+            created.append(draft)
+    return created, skipped
+
+
 def import_document_drafts(
     db: Session,
     *,
@@ -656,44 +717,15 @@ def import_document_drafts(
     )
 
     if doc.bnpl_installments:
-        created: list[ImportDraft] = []
-        skipped = 0
-        for row_index, row in enumerate(doc.bnpl_installments):
-            extracted = ExtractedBill(
-                provider=f"Afterpay: {row.merchant}",
-                amount=row.amount,
-                currency=row.currency,
-                due_date=row.due_date,
-                period=row.due_date.strftime("%Y-%m"),
-                confidence=1.0,
-                raw_text=doc.raw_text,
-            )
-            matched_bill_id = match_bill(db, user_id, extracted)
-            duplicate = _find_bnpl_duplicate(db, user_id, row, matched_bill_id)
-            if duplicate is not None and duplicate.exact:
-                skipped += 1
-                continue
-            meta = row.to_meta()
-            if duplicate is not None:
-                meta["possible_duplicate"] = True
-                warnings = list(meta.get("warnings") or [])
-                if duplicate.description not in warnings:
-                    warnings.append(duplicate.description)
-                meta["warnings"] = warnings
-            row_ref = f"{bnpl_prefix}{row_index}"
-            draft = create_draft(
-                db,
-                user_id=user_id,
-                source=source,
-                source_ref=row_ref,
-                filename=filename,
-                extracted=extracted,
-                meta=meta,
-            )
-            if draft is None:
-                skipped += 1
-            else:
-                created.append(draft)
+        created, skipped = _create_bnpl_installment_drafts(
+            db,
+            user_id=user_id,
+            rows=doc.bnpl_installments,
+            source=source,
+            source_ref_prefix=bnpl_prefix,
+            filename=filename,
+            raw_text=doc.raw_text,
+        )
         return ImportDocumentResult(drafts=created, skipped_duplicates=skipped)
 
     if doc.bill is None:
@@ -1145,6 +1177,20 @@ def _message_drafts(
                         combined_text, config=llm, reference_date=ref_date
                     )
             if bnpl is not None:
+                if bnpl.split_payment is not None and bnpl.installments:
+                    rows = bnpl.to_installment_rows()
+                    email_prefix = f"email:{message_id}:afterpay:"
+                    created_drafts, skipped_rows = _create_bnpl_installment_drafts(
+                        db,
+                        user_id=user.id,
+                        rows=rows,
+                        source=ImportSource.email,
+                        source_ref_prefix=email_prefix,
+                        filename=None,
+                        raw_text=html_body or text_body or "",
+                        source_kind="bnpl_email",
+                    )
+                    return created_drafts, skipped_rows
                 ref = f"email:{message_id}:afterpay"
                 extracted = ExtractedBill(
                     provider=f"Afterpay: {bnpl.merchant}",

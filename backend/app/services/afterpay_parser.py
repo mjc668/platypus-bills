@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from html.parser import HTMLParser
@@ -28,6 +28,71 @@ class InstallmentDetail:
         }
 
 
+@dataclass(frozen=True)
+class SplitPaymentInfo:
+    """Detected Afterpay split-payment structure (purchase-day down payment + subsequent cadence)."""
+
+    role: str  # "down_payment" | "subsequent"
+    installment_label: str
+    first_payment_amount: Decimal
+    first_payment_percentage: Decimal | None
+    first_payment_date: date
+    first_payment_cadence: str  # "purchase_day"
+    subsequent_cadence: (
+        str  # "weekly" | "fortnightly" | "monthly" | "single" | "irregular" | "unknown"
+    )
+    subsequent_interval_count: int | None
+    subsequent_weekday: str | None
+    subsequent_dates: tuple[date, ...]
+    subsequent_count: int
+    subsequent_amount: Decimal | None
+    remainder_amount: Decimal | None
+    order_total: Decimal | None
+    uncertain: bool = False
+    uncertainty_reason: str | None = None
+    confirmed_by_user: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "role": self.role,
+            "installment_label": self.installment_label,
+            "order_total": (
+                float(self.order_total) if self.order_total is not None else None
+            ),
+            "first_payment": {
+                "amount": float(self.first_payment_amount),
+                "percentage": (
+                    float(self.first_payment_percentage)
+                    if self.first_payment_percentage is not None
+                    else None
+                ),
+                "due_date": self.first_payment_date.isoformat(),
+                "weekday": self.first_payment_date.strftime("%A"),
+                "cadence": self.first_payment_cadence,
+            },
+            "subsequent_payments": {
+                "count": self.subsequent_count,
+                "amount": (
+                    float(self.subsequent_amount)
+                    if self.subsequent_amount is not None
+                    else None
+                ),
+                "remainder_amount": (
+                    float(self.remainder_amount)
+                    if self.remainder_amount is not None
+                    else None
+                ),
+                "cadence": self.subsequent_cadence,
+                "interval_count": self.subsequent_interval_count,
+                "weekday": self.subsequent_weekday,
+                "dates": [d.isoformat() for d in self.subsequent_dates],
+            },
+            "uncertain": self.uncertain,
+            "uncertainty_reason": self.uncertainty_reason,
+            "confirmed_by_user": self.confirmed_by_user,
+        }
+
+
 @dataclass
 class ExtractedBnpl:
     merchant: str
@@ -41,6 +106,7 @@ class ExtractedBnpl:
     installments: list[InstallmentDetail]
     type: str = "afterpay"
     warnings: list[str] = field(default_factory=list)
+    split_payment: SplitPaymentInfo | None = None
 
     def to_dict(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -57,7 +123,39 @@ class ExtractedBnpl:
         }
         if self.warnings:
             result["warnings"] = list(self.warnings)
+        if self.split_payment is not None:
+            result["split_payment"] = self.split_payment.to_dict()
         return result
+
+    def to_installment_rows(self) -> list[BnplInstallmentRow]:
+        """Convert parsed email/schedule instalments into per-instalment draft rows."""
+        total = max(self.max_occurrences, len(self.installments))
+        rows: list[BnplInstallmentRow] = []
+        for inst in self.installments:
+            label = f"{inst.index} of {total}"
+            row_split: SplitPaymentInfo | None = None
+            if self.split_payment is not None:
+                row_split = replace(
+                    self.split_payment,
+                    role="down_payment" if inst.index == 1 else "subsequent",
+                    installment_label=label,
+                )
+            rows.append(
+                BnplInstallmentRow(
+                    merchant=self.merchant,
+                    amount=inst.amount.quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    ),
+                    due_date=inst.due_date,
+                    installment_number=inst.index,
+                    total_installments=total,
+                    currency=self.currency,
+                    warnings=tuple(self.warnings),
+                    split_payment=row_split,
+                    order_id=self.order_id if self.order_id != "UNKNOWN" else None,
+                )
+            )
+        return rows
 
 
 class _AutomationIdParser(HTMLParser):
@@ -235,9 +333,27 @@ def _parse_from_html(
         (i.amount for i in installments), Decimal("0")
     )
 
+    # Split-payment cues from payment 1 block / HTML
+    explicit_pct = _extract_down_payment_percent(html_content)
+    p1_status = data.get("email-payment1-status", "")
+    split_payment = detect_split_payment(
+        [
+            (inst.index, len(installments), inst.amount, inst.due_date)
+            for inst in installments
+        ],
+        total_amount=total_amount,
+        explicit_down_payment_percent=explicit_pct,
+        explicit_purchase_day_cue=_has_purchase_day_cue(p1_status),
+    )
+
     # Cadence
     interval_count = 2  # default fortnightly
-    if len(installments) >= 2:
+    if (
+        split_payment is not None
+        and split_payment.subsequent_interval_count is not None
+    ):
+        interval_count = split_payment.subsequent_interval_count
+    elif len(installments) >= 2:
         diff_days = (installments[1].due_date - installments[0].due_date).days
         if 6 <= diff_days <= 8:
             interval_count = 1  # weekly
@@ -256,6 +372,7 @@ def _parse_from_html(
         installments=installments,
         type="afterpay",
         warnings=warnings,
+        split_payment=split_payment,
     )
 
 
@@ -281,20 +398,23 @@ def _parse_from_text(
     installments: list[InstallmentDetail] = []
     warnings: list[str] = []
     payment_blocks = re.findall(
-        r"(FIRST|SECOND|THIRD|FOURTH|\d+(?:st|nd|rd|th))\s+PAYMENT[\s\S]*?\$?(\d+\.\d{2})[\s\S]*?DUE DATE:\s*([A-Za-z]+,\s*\d{1,2}/\d{1,2}/\d{4}|\d{1,2}/\d{1,2}/\d{4})",
+        r"(FIRST|SECOND|THIRD|FOURTH|\d+(?:st|nd|rd|th))\s+PAYMENT[\s\S]*?\$?(\d+\.\d{2})[\s\S]*?DUE DATE:\s*([^\n\r]+)",
         text,
         re.IGNORECASE,
     )
 
-    for idx, (_, amount_str, date_str) in enumerate(payment_blocks, start=1):
+    for idx, (_, amount_str, raw_date_str) in enumerate(payment_blocks, start=1):
+        date_str = raw_date_str.strip()
         amt = _parse_amount(amount_str)
         dt = _parse_date(date_str)
         if dt is not None:
             dt, warn = reconcile_date_weekday(
                 dt, date_str, reference_date=reference_date
             )
-            if warn:
-                warnings.append(warn)
+        else:
+            dt, warn = _parse_bnpl_date_checked(date_str, reference_date=reference_date)
+        if warn:
+            warnings.append(warn)
         if amt and dt:
             installments.append(
                 InstallmentDetail(index=idx, amount=amt, due_date=dt, status=None)
@@ -303,20 +423,36 @@ def _parse_from_text(
     if not installments:
         return None
 
-    interval_count = 2
-    if len(installments) >= 2:
-        diff_days = (installments[1].due_date - installments[0].due_date).days
-        if 6 <= diff_days <= 8:
-            interval_count = 1
-        elif 12 <= diff_days <= 16:
-            interval_count = 2
-
     total_match = re.search(r"Total\s*\$?(\d+\.\d{2})", text, re.IGNORECASE)
     total_amount = (
         Decimal(total_match.group(1))
         if total_match
         else sum((i.amount for i in installments), Decimal("0"))
     )
+
+    explicit_pct = _extract_down_payment_percent(text)
+    split_payment = detect_split_payment(
+        [
+            (inst.index, len(installments), inst.amount, inst.due_date)
+            for inst in installments
+        ],
+        total_amount=total_amount,
+        explicit_down_payment_percent=explicit_pct,
+        explicit_purchase_day_cue=_has_purchase_day_cue(text),
+    )
+
+    interval_count = 2
+    if (
+        split_payment is not None
+        and split_payment.subsequent_interval_count is not None
+    ):
+        interval_count = split_payment.subsequent_interval_count
+    elif len(installments) >= 2:
+        diff_days = (installments[1].due_date - installments[0].due_date).days
+        if 6 <= diff_days <= 8:
+            interval_count = 1
+        elif 12 <= diff_days <= 16:
+            interval_count = 2
 
     return ExtractedBnpl(
         merchant=merchant,
@@ -330,6 +466,7 @@ def _parse_from_text(
         installments=installments,
         type="afterpay",
         warnings=warnings,
+        split_payment=split_payment,
     )
 
 
@@ -542,6 +679,8 @@ class BnplInstallmentRow:
     total_installments: int
     currency: str = "AUD"
     warnings: tuple[str, ...] = ()
+    split_payment: SplitPaymentInfo | None = None
+    order_id: str | None = None
 
     @property
     def installment_label(self) -> str:
@@ -552,6 +691,12 @@ class BnplInstallmentRow:
         return max(0, self.total_installments - self.installment_number)
 
     def to_meta(self) -> dict[str, Any]:
+        interval_count = (
+            self.split_payment.subsequent_interval_count
+            if self.split_payment is not None
+            and self.split_payment.subsequent_interval_count is not None
+            else 2
+        )
         meta: dict[str, Any] = {
             "type": "afterpay",
             "source_kind": "bnpl_list",
@@ -560,12 +705,368 @@ class BnplInstallmentRow:
             "total_installments": self.total_installments,
             "installment_label": self.installment_label,
             "remaining_installments": self.remaining_installments,
-            "interval_count": 2,
+            "interval_count": interval_count,
             "max_occurrences": self.total_installments,
         }
-        if self.warnings:
-            meta["warnings"] = list(self.warnings)
+        if self.order_id:
+            meta["order_id"] = self.order_id
+        warnings = list(self.warnings)
+        if self.split_payment is not None:
+            meta["split_payment"] = self.split_payment.to_dict()
+            if self.split_payment.uncertain:
+                reason = (
+                    self.split_payment.uncertainty_reason
+                    or "split-payment structure could not be fully verified"
+                )
+                uncertain_warning = (
+                    f"Uncertain split-payment detection ({reason}); "
+                    "please verify instalments before confirming."
+                )
+                if uncertain_warning not in warnings:
+                    warnings.append(uncertain_warning)
+        if warnings:
+            meta["warnings"] = warnings
         return meta
+
+
+# ---------------------------------------------------------------------------
+# Split-payment detection (purchase-day % down + different subsequent cadence)
+# ---------------------------------------------------------------------------
+
+_DOWN_PAYMENT_PCT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"\b(\d{1,2}(?:\.\d{1,2})?)\s*%\s*"
+        r"(?:up\s*front|upfront|down(?:\s+payment)?|due\s+today|paid\s+today|today|deposit)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:first\s+payment|down\s+payment|up\s*front|upfront|pay\s+today)"
+        r"[^.\n\r]{0,30}?\b(\d{1,2}(?:\.\d{1,2})?)\s*%",
+        re.IGNORECASE,
+    ),
+)
+_PURCHASE_DAY_CUE_RE = re.compile(
+    r"\b(?:due\s+today|paid\s+today|pay\s+today|up\s*front|upfront|down\s+payment|purchase\s+day)\b",
+    re.IGNORECASE,
+)
+
+
+def _parse_percent_value(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float, Decimal)):
+        try:
+            pct = Decimal(str(value))
+        except InvalidOperation:
+            return None
+    elif isinstance(value, str):
+        clean = value.strip().rstrip("%").strip()
+        if not clean:
+            return None
+        try:
+            pct = Decimal(clean)
+        except InvalidOperation:
+            return None
+    else:
+        return None
+    if pct <= 0 or pct >= 100:
+        return None
+    return pct.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _extract_down_payment_percent(text: str | None) -> Decimal | None:
+    if not text:
+        return None
+    for pattern in _DOWN_PAYMENT_PCT_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            pct = _parse_percent_value(match.group(1))
+            if pct is not None:
+                return pct
+    return None
+
+
+def _has_purchase_day_cue(text: str | None) -> bool:
+    return bool(text and _PURCHASE_DAY_CUE_RE.search(text))
+
+
+def detect_split_payment(
+    installments: list[tuple[int, int, Decimal, date]],
+    *,
+    total_amount: Decimal | None = None,
+    explicit_down_payment_percent: Decimal | None = None,
+    explicit_purchase_day_cue: bool = False,
+) -> SplitPaymentInfo | None:
+    """Detect an Afterpay split-payment schedule from an order's instalments.
+
+    Each tuple in `installments` is (installment_number, total_installments, amount, due_date).
+    Returns a `SplitPaymentInfo` (with role="down_payment") when the first payment
+    is an upfront purchase-day down payment followed by subsequent payments on a
+    different cadence (e.g. Tuesday purchase -> subsequent Sundays) or with a
+    materially different down-payment percentage. Returns None for standard flat
+    equal-cadence schedules so existing behaviour stays untouched.
+    """
+    if len(installments) < 2:
+        return None
+
+    ordered = sorted(installments, key=lambda item: (item[0], item[3]))
+    first_num, total_inst, first_amt, first_date = ordered[0]
+    if first_num != 1:
+        return None
+
+    subsequent = ordered[1:]
+    # Require strictly increasing instalment numbers and dates after payment 1.
+    prev_num = first_num
+    prev_date = first_date
+    for num, _, _, due in subsequent:
+        if num <= prev_num or due <= prev_date:
+            return None
+        prev_num = num
+        prev_date = due
+
+    subsequent_dates = tuple(item[3] for item in subsequent)
+    subsequent_amounts = [item[2] for item in subsequent]
+    first_gap = (subsequent_dates[0] - first_date).days
+    subsequent_gaps = [
+        (subsequent_dates[i] - subsequent_dates[i - 1]).days
+        for i in range(1, len(subsequent_dates))
+    ]
+    subsequent_weekdays = [d.weekday() for d in subsequent_dates]
+    subsequent_weekday_name = (
+        subsequent_dates[0].strftime("%A")
+        if len(set(subsequent_weekdays)) == 1
+        else None
+    )
+    weekday_shifted = first_date.weekday() != subsequent_dates[0].weekday()
+
+    subsequent_cadence: str
+    subsequent_interval_count: int | None
+    expected_gap: int | None
+    if subsequent_gaps:
+        if all(6 <= g <= 8 for g in subsequent_gaps) and subsequent_weekday_name:
+            subsequent_cadence = "weekly"
+            subsequent_interval_count = 1
+            expected_gap = 7
+        elif all(12 <= g <= 16 for g in subsequent_gaps) and subsequent_weekday_name:
+            subsequent_cadence = "fortnightly"
+            subsequent_interval_count = 2
+            expected_gap = 14
+        elif all(27 <= g <= 32 for g in subsequent_gaps):
+            subsequent_cadence = "monthly"
+            subsequent_interval_count = None
+            expected_gap = 30
+        else:
+            subsequent_cadence = "irregular"
+            subsequent_interval_count = None
+            expected_gap = None
+    elif total_inst == 2:
+        subsequent_cadence = "single"
+        subsequent_interval_count = None
+        expected_gap = None
+    else:
+        subsequent_cadence = "unknown"
+        subsequent_interval_count = None
+        expected_gap = None
+
+    if subsequent_cadence in ("weekly", "fortnightly", "monthly"):
+        cadence_shifted = weekday_shifted or (
+            expected_gap is not None and abs(first_gap - expected_gap) > 2
+        )
+    elif subsequent_cadence == "irregular":
+        cadence_shifted = weekday_shifted and first_gap not in (7, 14)
+    else:
+        cadence_shifted = (
+            weekday_shifted and 1 <= first_gap <= 20 and first_gap not in (7, 14)
+        )
+
+    subsequent_uniform = all(
+        abs(amt - subsequent_amounts[0]) <= Decimal("0.05")
+        for amt in subsequent_amounts
+    )
+    typical_subsequent = (
+        subsequent_amounts[0].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if subsequent_uniform
+        else None
+    )
+    subsequent_avg = sum(subsequent_amounts, Decimal("0")) / Decimal(
+        len(subsequent_amounts)
+    )
+    amount_differs = abs(first_amt - subsequent_avg) > max(
+        Decimal("0.50"), subsequent_avg * Decimal("0.02")
+    )
+
+    visible_sum = sum((item[2] for item in ordered), Decimal("0"))
+    order_total: Decimal | None
+    if total_amount is not None and total_amount >= visible_sum:
+        order_total = total_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    elif len(ordered) == total_inst:
+        order_total = visible_sum.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    elif typical_subsequent is not None and total_inst >= len(ordered):
+        order_total = (first_amt + typical_subsequent * (total_inst - 1)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    else:
+        order_total = None
+
+    remainder_amount = (
+        (order_total - first_amt).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if order_total is not None
+        else None
+    )
+    computed_pct = (
+        ((first_amt / order_total) * Decimal("100")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if order_total is not None and order_total > 0
+        else None
+    )
+    down_payment_pct = (
+        explicit_down_payment_percent
+        if explicit_down_payment_percent is not None
+        else computed_pct
+    )
+
+    explicit_non_equal = (
+        explicit_down_payment_percent is not None
+        and total_inst > 0
+        and abs(explicit_down_payment_percent - (Decimal("100") / Decimal(total_inst)))
+        > Decimal("2")
+    )
+    if not cadence_shifted and not amount_differs and not explicit_non_equal:
+        return None
+
+    uncertain = False
+    uncertainty_reason: str | None = None
+    if (
+        explicit_down_payment_percent is not None
+        and computed_pct is not None
+        and abs(explicit_down_payment_percent - computed_pct) > Decimal("2")
+    ):
+        uncertain = True
+        uncertainty_reason = (
+            f"stated down payment ({explicit_down_payment_percent}%) "
+            f"differs from calculated ({computed_pct}%)"
+        )
+    elif subsequent_cadence == "irregular":
+        uncertain = True
+        uncertainty_reason = (
+            "subsequent instalment dates do not follow a uniform weekly or "
+            "fortnightly cadence"
+        )
+    elif subsequent_cadence == "unknown":
+        uncertain = True
+        uncertainty_reason = (
+            "only one subsequent instalment visible; subsequent cadence could "
+            "not be confirmed"
+        )
+    elif not cadence_shifted:
+        uncertain = True
+        uncertainty_reason = (
+            "first payment differs in amount from subsequent instalments "
+            "without a cadence shift"
+        )
+    elif down_payment_pct is None:
+        uncertain = True
+        uncertainty_reason = "down payment percentage could not be determined"
+
+    return SplitPaymentInfo(
+        role="down_payment",
+        installment_label=f"{first_num} of {total_inst}",
+        first_payment_amount=first_amt.quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        ),
+        first_payment_percentage=down_payment_pct,
+        first_payment_date=first_date,
+        first_payment_cadence="purchase_day",
+        subsequent_cadence=subsequent_cadence,
+        subsequent_interval_count=subsequent_interval_count,
+        subsequent_weekday=subsequent_weekday_name,
+        subsequent_dates=subsequent_dates,
+        subsequent_count=max(len(subsequent), total_inst - 1),
+        subsequent_amount=typical_subsequent,
+        remainder_amount=remainder_amount,
+        order_total=order_total,
+        uncertain=uncertain,
+        uncertainty_reason=uncertainty_reason,
+        confirmed_by_user=False,
+    )
+
+
+def annotate_split_payments(
+    rows: list[BnplInstallmentRow],
+    *,
+    explicit_percents: dict[int, Decimal] | None = None,
+    purchase_day_cues: set[int] | None = None,
+    order_total: Decimal | None = None,
+) -> list[BnplInstallmentRow]:
+    """Group per-instalment rows by merchant order and attach SplitPaymentInfo when detected."""
+    if len(rows) < 2:
+        return rows
+
+    # Cluster row indices by matching merchant and same total_installments.
+    clusters: list[list[int]] = []
+    for idx, row in enumerate(rows):
+        placed = False
+        for cluster in clusters:
+            anchor = rows[cluster[0]]
+            if anchor.total_installments == row.total_installments and merchants_match(
+                anchor.merchant, row.merchant
+            ):
+                cluster.append(idx)
+                placed = True
+                break
+        if not placed:
+            clusters.append([idx])
+
+    annotated = list(rows)
+    for cluster in clusters:
+        if len(cluster) < 2:
+            continue
+        by_num: dict[int, list[int]] = {}
+        for idx in cluster:
+            by_num.setdefault(rows[idx].installment_number, []).append(idx)
+        # Only attempt split detection when instalment #1 is present and each
+        # instalment number in the cluster maps cleanly to one row (avoid mixing
+        # two simultaneous orders from the same merchant).
+        if 1 not in by_num or any(len(indices) > 1 for indices in by_num.values()):
+            continue
+
+        ordered_indices = [by_num[num][0] for num in sorted(by_num)]
+        first_idx = ordered_indices[0]
+        explicit_pct = (
+            explicit_percents.get(first_idx) if explicit_percents is not None else None
+        )
+        has_cue = purchase_day_cues is not None and first_idx in purchase_day_cues
+        # Only pass document-level order_total when all rows belong to this cluster.
+        cluster_total = order_total if len(clusters) == 1 else None
+
+        split_info = detect_split_payment(
+            [
+                (
+                    rows[i].installment_number,
+                    rows[i].total_installments,
+                    rows[i].amount,
+                    rows[i].due_date,
+                )
+                for i in ordered_indices
+            ],
+            total_amount=cluster_total,
+            explicit_down_payment_percent=explicit_pct,
+            explicit_purchase_day_cue=has_cue,
+        )
+        if split_info is None:
+            continue
+
+        for i in ordered_indices:
+            row = rows[i]
+            row_split = replace(
+                split_info,
+                role="down_payment" if row.installment_number == 1 else "subsequent",
+                installment_label=row.installment_label,
+            )
+            annotated[i] = replace(row, split_payment=row_split)
+
+    return annotated
 
 
 def _clean_merchant(value: str) -> str:
@@ -834,6 +1335,13 @@ def parse_afterpay_installments_payload(
                 break
 
     rows: list[BnplInstallmentRow] = []
+    explicit_percents: dict[int, Decimal] = {}
+    purchase_day_cues: set[int] = set()
+    doc_percent = _parse_percent_value(payload.get("down_payment_percent"))
+    if doc_percent is None and raw_text:
+        doc_percent = _extract_down_payment_percent(raw_text)
+    doc_total = _parse_bnpl_amount(payload.get("total_amount"))
+
     for item in raw_items:
         if not isinstance(item, dict):
             continue
@@ -869,6 +1377,28 @@ def parse_afterpay_installments_payload(
             )
             if due is None:
                 continue
+
+        row_idx = len(rows)
+        note_parts = " ".join(
+            str(part)
+            for part in (
+                raw_due,
+                item.get("installment_label"),
+                item.get("payment_note"),
+                item.get("status"),
+            )
+            if part
+        )
+        item_pct = _parse_percent_value(
+            item.get("down_payment_percent")
+        ) or _extract_down_payment_percent(note_parts)
+        if item_pct is not None:
+            explicit_percents[row_idx] = item_pct
+        elif counter[0] == 1 and doc_percent is not None:
+            explicit_percents[row_idx] = doc_percent
+        if _has_purchase_day_cue(note_parts):
+            purchase_day_cues.add(row_idx)
+
         rows.append(
             BnplInstallmentRow(
                 merchant=merchant,
@@ -880,7 +1410,12 @@ def parse_afterpay_installments_payload(
                 warnings=(warning,) if warning else (),
             )
         )
-    return rows
+    return annotate_split_payments(
+        rows,
+        explicit_percents=explicit_percents,
+        purchase_day_cues=purchase_day_cues,
+        order_total=doc_total,
+    )
 
 
 def _is_avatar_or_noise_line(line: str, next_line: str | None = None) -> bool:
@@ -941,6 +1476,8 @@ def parse_afterpay_orders_text(
                 summary_indices.add(idx)
 
     rows: list[BnplInstallmentRow] = []
+    explicit_percents: dict[int, Decimal] = {}
+    purchase_day_cues: set[int] = set()
     consumed_after: set[int] = set()
     for pos, (anchor_idx, n, m, date_part) in enumerate(anchors):
         due, warning = _parse_bnpl_date_checked(
@@ -1000,9 +1537,30 @@ def parse_afterpay_orders_text(
                 amount = _parse_bnpl_amount(raw_lines[after_idx])
                 consumed_after.add(after_idx)
 
+        # Single-order detail screens list the merchant once above '1 of m',
+        # followed by consecutive '2 of m', '3 of m', ... anchors with amounts.
+        if (
+            merchant is None
+            and amount is not None
+            and rows
+            and rows[-1].total_installments == m
+            and rows[-1].installment_number == n - 1
+        ):
+            merchant = rows[-1].merchant
+
         if merchant is None or amount is None:
             # Clipped/incomplete row at top or bottom edge — skip.
             continue
+
+        row_idx = len(rows)
+        context_text = " ".join(
+            [raw_lines[anchor_idx]] + [line for _, line in candidate_lines]
+        )
+        pct = _extract_down_payment_percent(context_text)
+        if pct is not None:
+            explicit_percents[row_idx] = pct
+        if _has_purchase_day_cue(context_text):
+            purchase_day_cues.add(row_idx)
 
         rows.append(
             BnplInstallmentRow(
@@ -1016,7 +1574,11 @@ def parse_afterpay_orders_text(
             )
         )
 
-    return rows
+    return annotate_split_payments(
+        rows,
+        explicit_percents=explicit_percents,
+        purchase_day_cues=purchase_day_cues,
+    )
 
 
 def _normalize_merchant_for_compare(value: str) -> tuple[str, bool]:

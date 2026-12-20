@@ -485,7 +485,10 @@ def test_confirm_matches_exact_due_date_for_multi_instance_month(client_db):
     sync_payments(client, token, "2026-11")
     instances = (
         db.query(PaymentInstance)
-        .filter(PaymentInstance.bill_id == bill_id)
+        .filter(
+            PaymentInstance.bill_id == bill_id,
+            PaymentInstance.period == "2026-11",
+        )
         .order_by(PaymentInstance.due_date)
         .all()
     )
