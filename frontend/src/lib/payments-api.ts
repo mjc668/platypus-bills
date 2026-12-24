@@ -26,6 +26,7 @@ export interface PaymentInstanceOut {
   status: PaymentStatus;
   paid_at: string | null;
   paid_amount: string | null;
+  remaining_amount?: string;
   notes: string | null;
   bill_name: string;
   currency: string;
@@ -64,7 +65,13 @@ export function confirmInstanceAmount(
 
 export function updatePaymentInstance(
   instanceId: number,
-  data: { amount?: string; account_id?: number | null; label?: string | null },
+  data: {
+    amount?: string;
+    amount_estimated?: boolean;
+    account_id?: number | null;
+    label?: string | null;
+    notes?: string | null;
+  },
 ): Promise<PaymentInstanceOut> {
   return apiFetch<PaymentInstanceOut>(`/bills/payments/${instanceId}`, {
     method: "PATCH",

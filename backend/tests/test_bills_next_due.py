@@ -86,3 +86,43 @@ def test_next_due_uses_estimate_for_variable_bills(client_db):
 
     bills = client.get("/bills", headers=auth(token)).json()
     assert bills[0]["next_due_amount"] == "120.00"
+
+
+def test_next_due_subtracts_partial_payments_and_marks_past_due_overdue(client_db):
+    client, db = client_db
+    token = register_and_login(client, "nextdue5@test.com")
+    bill = _create_bill(client, token, {"amount": "343.66"})
+    past_due = date.today() - timedelta(days=5)
+    inst = PaymentInstance(
+        bill_id=bill["id"],
+        period=past_due.strftime("%Y-%m"),
+        due_date=past_due,
+        amount="343.66",
+        status=PaymentStatus.upcoming,
+    )
+    db.add(inst)
+    db.commit()
+    db.refresh(inst)
+
+    # Even with zero payments, a past-due DB-upcoming row reports overdue dynamically.
+    bills = client.get("/bills", headers=auth(token)).json()
+    assert bills[0]["next_due_amount"] == "343.66"
+    assert bills[0]["next_due_status"] == "overdue"
+
+    # Partial payments reduce next_due_amount to the remaining balance.
+    r1 = client.post(
+        f"/bills/payments/{inst.id}/payments",
+        json={"amount": "200.00"},
+        headers=auth(token),
+    )
+    assert r1.status_code == 200, r1.text
+    r2 = client.post(
+        f"/bills/payments/{inst.id}/payments",
+        json={"amount": "95.00"},
+        headers=auth(token),
+    )
+    assert r2.status_code == 200, r2.text
+
+    bills = client.get("/bills", headers=auth(token)).json()
+    assert bills[0]["next_due_amount"] == "48.66"
+    assert bills[0]["next_due_status"] == "overdue"

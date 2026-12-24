@@ -718,3 +718,48 @@ def test_digest_not_sent_on_other_weekdays_or_when_disabled(
         send_daily_reminders(db_sessionmaker, send_minute=480)
 
     mock_digest.assert_not_called()
+
+
+@patch("app.services.reminder_job.send_monthly_summary_email")
+@patch("app.services.reminder_job.send_upcoming_digest_email")
+@patch("app.services.reminder_job.send_reminder_email")
+def test_partial_payment_reports_remaining_in_reminder_digest_and_summary(
+    mock_reminder, mock_digest, mock_summary, db_session, db_sessionmaker
+):
+    today = _today_utc()
+    user = _make_user(
+        db_session,
+        email="partial_rem@test.com",
+        notify_1_day_before=False,
+        notify_1_day_after=True,
+    )
+    bill = _make_bill(db_session, user.id)
+    bill.amount = Decimal("343.66")
+    yesterday = today - timedelta(days=1)
+    inst = _make_instance(
+        db_session,
+        bill.id,
+        due_date=yesterday,
+        paid_amount=Decimal("295.00"),
+        status=PaymentStatus.overdue,
+    )
+    inst.amount = Decimal("343.66")
+    db_session.commit()
+
+    with _channels():
+        send_daily_reminders(db_sessionmaker, send_minute=480)
+        send_upcoming_digest_for_user(db_session, user)
+        send_monthly_summary_for_user(db_session, user, inst.period)
+
+    mock_reminder.assert_called_once()
+    assert mock_reminder.call_args.kwargs["amount"] == Decimal("48.66")
+
+    mock_digest.assert_called_once()
+    overdue_rows = mock_digest.call_args.kwargs["overdue_rows"]
+    assert len(overdue_rows) == 1
+    assert overdue_rows[0]["amount"] == Decimal("48.66")
+
+    mock_summary.assert_called_once()
+    unpaid_rows = mock_summary.call_args.kwargs["unpaid_rows"]
+    assert len(unpaid_rows) == 1
+    assert unpaid_rows[0]["amount"] == Decimal("48.66")

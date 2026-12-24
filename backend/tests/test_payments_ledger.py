@@ -477,3 +477,74 @@ def test_zero_paid_amount_returns_422(client):
 
     r = _legacy_pay(client, tok, inst["id"], paid_amount=0)
     assert r.status_code == 422
+
+
+def test_remaining_amount_tracks_partial_and_full_payments(client):
+    tok = register_and_login(client, "ledger_remaining@test.com")
+    bill_id = _create_bill(client, tok, {"amount": "343.66"})
+    inst = _seed_instance(client, tok, bill_id)
+    assert inst["remaining_amount"] == "343.66"
+
+    r1 = _add_payment(client, tok, inst["id"], "200.00", note="part 1")
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["remaining_amount"] == "143.66"
+
+    r2 = _add_payment(client, tok, inst["id"], "95.00", note="part 2")
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["remaining_amount"] == "48.66"
+
+    r3 = _add_payment(client, tok, inst["id"], "50.00", note="overpay")
+    assert r3.status_code == 200, r3.text
+    assert r3.json()["status"] == "paid"
+    assert r3.json()["remaining_amount"] == "0.00"
+
+
+def test_patch_payment_instance_amount_estimated_and_notes(client):
+    tok = register_and_login(client, "ledger_patch_est@test.com")
+    bill_id = _create_bill(client, tok, {"amount": "343.66", "amount_varies": True})
+    sync_payments(client, tok)
+    r_list = client.get("/bills/payments?include_estimated=true", headers=auth(tok))
+    assert r_list.status_code == 200, r_list.text
+    inst = next(i for i in r_list.json() if i["bill_id"] == bill_id)
+
+    # Confirm the variable estimate first, then revert it to estimated with a note.
+    r_confirm = client.patch(
+        f"/bills/payments/{inst['id']}",
+        json={"amount": "343.66"},
+        headers=auth(tok),
+    )
+    assert r_confirm.status_code == 200, r_confirm.text
+    assert r_confirm.json()["amount_estimated"] is False
+
+    r_est = client.patch(
+        f"/bills/payments/{inst['id']}",
+        json={"amount_estimated": True, "notes": "Awaiting actual Dec invoice"},
+        headers=auth(tok),
+    )
+    assert r_est.status_code == 200, r_est.text
+    body = r_est.json()
+    assert body["amount_estimated"] is True
+    assert body["notes"] == "Awaiting actual Dec invoice"
+
+    # Needs-confirmation surfaces it and default payments list excludes it.
+    r_nc = client.get("/bills/payments/needs-confirmation", headers=auth(tok))
+    assert r_nc.status_code == 200, r_nc.text
+    assert any(item["id"] == inst["id"] for item in r_nc.json())
+
+    # Partially paid instances cannot be reverted to estimated.
+    r_pay = _add_payment(client, tok, inst["id"], "50.00")
+    assert r_pay.status_code == 200, r_pay.text
+    r_reject = client.patch(
+        f"/bills/payments/{inst['id']}",
+        json={"amount_estimated": True},
+        headers=auth(tok),
+    )
+    assert r_reject.status_code == 400
+
+    # Null amount_estimated is rejected.
+    r_null = client.patch(
+        f"/bills/payments/{inst['id']}",
+        json={"amount_estimated": None},
+        headers=auth(tok),
+    )
+    assert r_null.status_code == 422

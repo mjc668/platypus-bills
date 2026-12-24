@@ -16,10 +16,20 @@ from sqlalchemy.orm import Session
 from app.models.bill import PaymentInstance, PaymentStatus
 from app.models.payment import Payment
 
+_CENTS = Decimal("0.01")
+
 
 def get_total(instance: PaymentInstance) -> Decimal:
     """Return the sum of all payment events recorded against `instance`."""
     return sum((p.amount for p in instance.payments), Decimal("0"))
+
+
+def remaining_amount(instance: PaymentInstance) -> Decimal:
+    """Return the unpaid balance remaining on `instance` (0.00 when paid)."""
+    if instance.status == PaymentStatus.paid:
+        return Decimal("0.00")
+    paid = instance.paid_amount or Decimal("0.00")
+    return max(instance.amount - paid, Decimal("0.00")).quantize(_CENTS)
 
 
 def recalculate_instance(
@@ -68,6 +78,7 @@ def record_payment(
     amount: Decimal,
     paid_on: date,
     note: str | None = None,
+    today: date | None = None,
 ) -> tuple[Payment, bool]:
     """Append a payment event and recompute the summary.
 
@@ -80,7 +91,7 @@ def record_payment(
     instance.payments.append(payment)
     # Flush so `created_at` is populated before recalculate_instance reads it.
     db.flush()
-    recalculate_instance(instance)
+    recalculate_instance(instance, today=today)
 
     became_fully_paid = (
         previous_status != PaymentStatus.paid and instance.status == PaymentStatus.paid
@@ -88,7 +99,13 @@ def record_payment(
     return payment, became_fully_paid
 
 
-def delete_payment(db: Session, instance: PaymentInstance, payment_id: int) -> bool:
+def delete_payment(
+    db: Session,
+    instance: PaymentInstance,
+    payment_id: int,
+    *,
+    today: date | None = None,
+) -> bool:
     """Delete a single event that belongs to `instance`.
 
     Returns True when the event was found and deleted (the summary is
@@ -98,12 +115,14 @@ def delete_payment(db: Session, instance: PaymentInstance, payment_id: int) -> b
         if payment.id == payment_id:
             instance.payments.remove(payment)
             db.flush()
-            recalculate_instance(instance)
+            recalculate_instance(instance, today=today)
             return True
     return False
 
 
-def clear_payments(db: Session, instance: PaymentInstance) -> int:
+def clear_payments(
+    db: Session, instance: PaymentInstance, *, today: date | None = None
+) -> int:
     """Delete every event on `instance` and recompute the summary.
 
     Returns the number of events removed.
@@ -111,5 +130,5 @@ def clear_payments(db: Session, instance: PaymentInstance) -> int:
     count = len(instance.payments)
     instance.payments.clear()
     db.flush()
-    recalculate_instance(instance)
+    recalculate_instance(instance, today=today)
     return count

@@ -158,6 +158,14 @@ class PaymentInstanceOut(BaseModel):
     email_sent_at: datetime | None
     payments: list[PaymentOut] = []
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def remaining_amount(self) -> Decimal:
+        if self.status == PaymentStatus.paid:
+            return Decimal("0.00")
+        paid = self.paid_amount or Decimal("0.00")
+        return max(self.amount - paid, Decimal("0.00")).quantize(Decimal("0.01"))
+
 
 class PendingConfirmationOut(PaymentInstanceOut):
     """An unconfirmed variable-bill instance plus the amounts the
@@ -174,8 +182,10 @@ class PaymentInstanceUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     amount: Decimal | None = Field(None, gt=0)
+    amount_estimated: bool | None = None
     account_id: int | None = None
     label: str | None = Field(None, max_length=255)
+    notes: str | None = Field(None, max_length=5000)
 
 
 class PaymentCreate(BaseModel):

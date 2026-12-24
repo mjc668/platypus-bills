@@ -19,6 +19,7 @@ from app.services.email import (
     send_upcoming_digest_email,
 )
 from app.services.notifications import NotificationChannel
+from app.services.payments import remaining_amount
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ def send_monthly_summary_for_user(db: Session, user: User, month: str) -> bool:
                 {
                     "name": name,
                     "due_date": due_date,
-                    "amount": inst.amount,
+                    "amount": remaining_amount(inst),
                     "currency": currency,
                 }
             )
@@ -301,7 +302,7 @@ def send_upcoming_digest_for_user(
             "name": inst.label
             or (inst.template.name if inst.template else f"bill#{inst.bill_id}"),
             "due_date": inst.due_date.isoformat(),
-            "amount": inst.amount,
+            "amount": remaining_amount(inst),
             "currency": inst.template.currency if inst.template else "PLN",
         }
         (overdue_rows if inst.due_date < today else upcoming_rows).append(row)
@@ -550,11 +551,12 @@ def _send_and_flag(
         instance.template.name if instance.template else f"bill#{instance.bill_id}"
     )
     currency = instance.template.currency if instance.template else "PLN"
+    due_amount = remaining_amount(instance)
 
     title, body_text = build_reminder_text(
         bill_name=bill_name,
         due_date=instance.due_date,
-        amount=instance.amount,
+        amount=due_amount,
         currency=currency,
         kind=kind,
         language=language,
@@ -566,7 +568,7 @@ def _send_and_flag(
             to_addr=user.email,
             bill_name=bill_name,
             due_date=instance.due_date,
-            amount=instance.amount,
+            amount=due_amount,
             currency=currency,
             kind=kind,
             language=language,

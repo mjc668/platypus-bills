@@ -186,6 +186,7 @@ def list_bills(
     templates = q.order_by(BillTemplate.name).all()
 
     # Next unpaid instance per template (feeds the "next due" bills view).
+    today = user_today(ws.actor.timezone)
     next_by_bill: dict[int, tuple[date, Decimal, PaymentStatus]] = {}
     if templates:
         rows = (
@@ -193,6 +194,7 @@ def list_bills(
                 PaymentInstance.bill_id,
                 PaymentInstance.due_date,
                 PaymentInstance.amount,
+                PaymentInstance.paid_amount,
                 PaymentInstance.status,
             )
             .filter(
@@ -203,8 +205,18 @@ def list_bills(
             .order_by(PaymentInstance.due_date, PaymentInstance.id)
             .all()
         )
-        for bill_id, due_date, amount, status in rows:
-            next_by_bill.setdefault(bill_id, (due_date, amount, status))
+        for bill_id, due_date, amount, paid_amount, inst_status in rows:
+            if bill_id in next_by_bill:
+                continue
+            paid = paid_amount or Decimal("0.00")
+            remaining = max(amount - paid, Decimal("0.00")).quantize(Decimal("0.01"))
+            status_enum = PaymentStatus(inst_status)
+            effective_status = (
+                PaymentStatus.overdue
+                if status_enum == PaymentStatus.upcoming and due_date < today
+                else status_enum
+            )
+            next_by_bill[bill_id] = (due_date, remaining, effective_status)
 
     result: list[BillTemplateOut] = []
     for template in templates:
@@ -413,12 +425,14 @@ def add_payment(
     instance = _get_scoped_instance(db, instance_id, ws.owner_id)
     template = instance.template
 
+    today = user_today(ws.actor.timezone)
     _, became_fully_paid = record_payment(
         db,
         instance,
         amount=body.amount,
-        paid_on=body.paid_on or user_today(ws.actor.timezone),
+        paid_on=body.paid_on or today,
         note=body.note,
+        today=today,
     )
     paid_due_date = instance.due_date
     db.commit()
@@ -444,7 +458,9 @@ def delete_payment_event(
     """Delete a single payment event and recompute the instance summary."""
     instance = _get_scoped_instance(db, instance_id, ws.owner_id)
 
-    deleted = delete_payment_record(db, instance, payment_id)
+    deleted = delete_payment_record(
+        db, instance, payment_id, today=user_today(ws.actor.timezone)
+    )
     if not deleted:
         raise HTTPException(status_code=404, detail="Payment not found")
 
@@ -480,13 +496,15 @@ def mark_paid(
         # possible if the instance amount changed): treat as already paid.
         return _to_out(instance)
 
+    today = user_today(ws.actor.timezone)
     amount = body.paid_amount if body.paid_amount is not None else remaining
     _, became_fully_paid = record_payment(
         db,
         instance,
         amount=amount,
-        paid_on=user_today(ws.actor.timezone),
+        paid_on=today,
         note=body.notes,
+        today=today,
     )
     paid_due_date = instance.due_date
     db.commit()
@@ -510,7 +528,7 @@ def revert_payment(
     if instance.status != PaymentStatus.paid:
         raise HTTPException(status_code=400, detail="Payment is not marked as paid")
 
-    clear_payments(db, instance)
+    clear_payments(db, instance, today=user_today(ws.actor.timezone))
     db.commit()
     db.refresh(instance)
     return _to_out(instance)
@@ -580,7 +598,7 @@ def needs_confirmation(
     )
     return [
         PendingConfirmationOut(
-            **(_to_out(inst).model_dump()),
+            **(_to_out(inst).model_dump(exclude={"remaining_amount"})),
             basis_amounts=(
                 confirmed_amounts(db, inst.template)
                 if inst.template is not None
@@ -630,6 +648,12 @@ def update_payment_instance(
             )
         instance.label = cleaned_label or None
 
+    if "notes" in updates:
+        raw_notes = updates["notes"]
+        instance.notes = (
+            raw_notes.strip() or None if isinstance(raw_notes, str) else None
+        )
+
     if "amount" in updates:
         if updates["amount"] is None:
             raise HTTPException(
@@ -644,6 +668,26 @@ def update_payment_instance(
         instance.amount = updates["amount"]
         instance.amount_estimated = False
         recalculate_instance(instance, today=user_today(ws.actor.timezone))
+
+    if "amount_estimated" in updates:
+        estimated = updates["amount_estimated"]
+        if estimated is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="amount_estimated must not be null",
+            )
+        if estimated:
+            if instance.status == PaymentStatus.paid:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cannot mark a paid instance as estimated",
+                )
+            if get_total(instance) > 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cannot mark a partially paid instance as estimated",
+                )
+        instance.amount_estimated = estimated
 
     db.commit()
     db.refresh(instance)

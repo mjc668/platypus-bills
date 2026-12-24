@@ -120,7 +120,9 @@ def _summary(
             func.count(case((PaymentInstance.status == PaymentStatus.paid, 1))),
             func.count(case((effective_upcoming, 1))),
             func.count(case((effective_overdue, 1))),
-            func.coalesce(func.sum(case((effective_overdue, remaining), else_=0)), 0),
+            func.coalesce(
+                func.sum(case((effective_overdue, _positive(remaining)), else_=0)), 0
+            ),
         )
         .select_from(PaymentInstance)
         .join(BillTemplate, PaymentInstance.bill_id == BillTemplate.id)
