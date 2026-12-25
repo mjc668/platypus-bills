@@ -247,9 +247,12 @@ def create_bill(
     interval_count = 1 if frequency == BF.one_off else body.interval_count
     max_occurrences = None if frequency == BF.one_off else body.max_occurrences
     start_date = body.start_date if frequency == BF.weekly else None
+    anchor_weekday = body.anchor_weekday if frequency == BF.weekly else None
     due_day = None if frequency == BF.weekly else body.due_day
 
-    error = validate_schedule(frequency, interval_count, start_date)
+    error = validate_schedule(
+        frequency, interval_count, start_date, anchor_weekday=anchor_weekday
+    )
     if error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=error
@@ -288,6 +291,7 @@ def create_bill(
         interval_count=interval_count,
         max_occurrences=max_occurrences,
         start_date=start_date,
+        anchor_weekday=anchor_weekday,
         amount=body.amount,
         currency=body.currency,
         due_day=due_day,
@@ -835,6 +839,7 @@ def update_bill(
     effective_frequency = updates.get("frequency", old_frequency)
     effective_interval = updates.get("interval_count", bill.interval_count)
     effective_start_date = updates.get("start_date", bill.start_date)
+    effective_anchor_weekday = updates.get("anchor_weekday", bill.anchor_weekday)
     effective_max_occurrences = updates.get("max_occurrences", old_max_occurrences)
     if effective_frequency == BF.one_off:
         if updates.get("amount_varies") is True:
@@ -877,11 +882,18 @@ def update_bill(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="start_period is not supported for weekly bills; use start_date",
             )
-    elif "start_date" in updates and updates["start_date"] is not None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="start_date is only supported for weekly bills; use due_month or start_period",
-        )
+    else:
+        if "start_date" in updates and updates["start_date"] is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="start_date is only supported for weekly bills; use due_month or start_period",
+            )
+        if "anchor_weekday" in updates and updates["anchor_weekday"] is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="anchor_weekday is only supported for weekly bills",
+            )
+        effective_anchor_weekday = None
 
     explicit_start_period = updates.get("start_period")
     if explicit_start_period is not None and due_month is not None:
@@ -892,7 +904,10 @@ def update_bill(
             )
 
     error = validate_schedule(
-        effective_frequency, effective_interval, effective_start_date
+        effective_frequency,
+        effective_interval,
+        effective_start_date,
+        anchor_weekday=effective_anchor_weekday,
     )
     if error:
         raise HTTPException(
@@ -903,6 +918,10 @@ def update_bill(
         effective_frequency != old_frequency
         or effective_interval != bill.interval_count
         or ("start_date" in updates and updates["start_date"] != bill.start_date)
+        or (
+            "anchor_weekday" in updates
+            and updates["anchor_weekday"] != bill.anchor_weekday
+        )
     )
 
     cap_shrank = effective_max_occurrences is not None and (
@@ -920,6 +939,7 @@ def update_bill(
         updates["due_day"] = None  # due_day is ignored for weekly bills
     else:
         updates["start_date"] = None  # start_date is ignored for non-weekly bills
+        updates["anchor_weekday"] = None
 
     if category_id is not None or legacy_key is not None:
         bill.category_id = _resolve_category(

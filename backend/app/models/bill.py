@@ -61,6 +61,9 @@ class BillTemplate(Base):
     # NULL means unlimited. Forced NULL for one_off bills.
     max_occurrences: Mapped[int | None] = mapped_column(Integer)
     start_date: Mapped[date | None] = mapped_column(Date)  # weekly anchor
+    anchor_weekday: Mapped[int | None] = mapped_column(
+        Integer
+    )  # 0=Mon..6=Sun; shifts k>=1 weekly occurrences onto this weekday
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
     # Usage-based bills (utilities): generated instances get a suggested
     # amount from history and must be confirmed before they count.

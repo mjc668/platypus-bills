@@ -45,6 +45,7 @@ class BillTemplateCreate(BaseModel):
     interval_count: int = Field(1, ge=1)
     max_occurrences: int | None = Field(None, ge=1, le=999)  # None = unlimited
     start_date: date | None = None  # weekly anchor ("first payment date")
+    anchor_weekday: int | None = Field(None, ge=0, le=6)
     amount: Decimal = Decimal("0")
     amount_varies: bool = False  # usage-based bill: confirm each period
     currency: str = Field("PLN", pattern=_CURRENCY_PATTERN.pattern)
@@ -71,6 +72,7 @@ class BillTemplateUpdate(BaseModel):
     interval_count: int | None = Field(None, ge=1)
     max_occurrences: int | None = Field(None, ge=1, le=999)  # None = unlimited
     start_date: date | None = None
+    anchor_weekday: int | None = Field(None, ge=0, le=6)
     amount: Decimal | None = None
     amount_varies: bool | None = None
     currency: str | None = Field(None, pattern=_CURRENCY_PATTERN.pattern)
@@ -98,6 +100,7 @@ class BillTemplateOut(BaseModel):
     interval_count: int = 1
     max_occurrences: int | None = None
     start_date: date | None = None
+    anchor_weekday: int | None = None
     amount: Decimal
     amount_varies: bool = False
     currency: str
@@ -240,6 +243,7 @@ class BackupTemplate(BaseModel):
     interval_count: int = Field(1, ge=1)
     max_occurrences: int | None = None
     start_date: str | None = None
+    anchor_weekday: int | None = Field(None, ge=0, le=6)
     amount: Decimal
     amount_varies: bool = False
     currency: str

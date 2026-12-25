@@ -35,6 +35,7 @@ from app.services.recurrence import (
     _occurrence_index,
     _occurrences_in_period,
     _step_weeks,
+    _weekly_occurrence,
     backfill_template_instances,
     ensure_current_period_instances,
     generate_next_instance,
@@ -133,6 +134,7 @@ def _stub(
     created_at: datetime | None = None,
     interval_count: int = 1,
     start_date: date | None = None,
+    anchor_weekday: int | None = None,
     due_day: int | None = 15,
     max_occurrences: int | None = None,
 ) -> types.SimpleNamespace:
@@ -143,6 +145,7 @@ def _stub(
         max_occurrences=max_occurrences,
         start_period=start_period,
         start_date=start_date,
+        anchor_weekday=anchor_weekday,
         due_day=due_day,
         created_at=created_at or datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
@@ -438,6 +441,7 @@ def _make_bill(
     frequency: BillFrequency = BillFrequency.monthly,
     interval_count: int = 1,
     start_date: date | None = None,
+    anchor_weekday: int | None = None,
     due_day: int | None = 15,
     amount: Decimal = Decimal("100.00"),
     start_period: str = "2026-01",
@@ -454,6 +458,7 @@ def _make_bill(
         interval_count=interval_count,
         max_occurrences=max_occurrences,
         start_date=start_date,
+        anchor_weekday=anchor_weekday,
         amount=amount,
         currency="PLN",
         due_day=due_day,
@@ -778,15 +783,16 @@ def test_generate_next_instance_integrity_error_fallback(
 
     bill = db_session.get(BillTemplate, bill_id)
 
-    # Simulate race window: pre-check sees nothing, commit then fails
+    # Simulate race window: pre-checks see nothing, commit then fails
     real_query = db_session.query
-    pre_check_intercepted = [False]
+    pre_checks_remaining = [2]
 
     def mock_query(model):
-        if model is PaymentInstance and not pre_check_intercepted[0]:
-            pre_check_intercepted[0] = True
+        if model is PaymentInstance and pre_checks_remaining[0] > 0:
+            pre_checks_remaining[0] -= 1
             stub = MagicMock()
             stub.filter.return_value = stub
+            stub.order_by.return_value = stub
             stub.first.return_value = None
             return stub
         return real_query(model)
@@ -1342,3 +1348,221 @@ def test_prune_noop_when_nothing_beyond_cap(db_session) -> None:
 
     assert prune_occurrences_beyond_cap(db_session, bill, date(2026, 1, 1)) == 0
     assert db_session.get(PaymentInstance, instance.id) is not None
+
+
+# ── Weekly anchor_weekday & phantom-row guard ────────────────────────────────
+
+
+def test_weekly_anchored_occurrence_series() -> None:
+    """Afterpay worked example: Tue 17 Nov start, fortnightly Sunday anchor, cap 4."""
+    template = _stub(
+        BillFrequency.weekly,
+        "2026-11",
+        interval_count=2,
+        start_date=date(2026, 11, 17),
+        anchor_weekday=6,
+        due_day=None,
+        max_occurrences=4,
+    )
+    assert [_weekly_occurrence(template, k) for k in range(4)] == [
+        date(2026, 11, 17),
+        date(2026, 12, 6),
+        date(2026, 12, 20),
+        date(2027, 1, 3),
+    ]
+    assert _occurrences_in_period(template, "2026-11") == [date(2026, 11, 17)]
+    assert _occurrences_in_period(template, "2026-12") == [
+        date(2026, 12, 6),
+        date(2026, 12, 20),
+    ]
+    assert _occurrences_in_period(template, "2027-01") == [date(2027, 1, 3)]
+    assert _occurrences_in_period(template, "2027-02") == []
+
+
+def test_weekly_anchor_weekday_none_unchanged() -> None:
+    """anchor_weekday=None preserves the legacy fixed-step weekly series."""
+    template = _stub(
+        BillFrequency.weekly,
+        "2026-11",
+        interval_count=2,
+        start_date=date(2026, 11, 17),
+        anchor_weekday=None,
+        due_day=None,
+    )
+    assert [_weekly_occurrence(template, k) for k in range(4)] == [
+        date(2026, 11, 17),
+        date(2026, 12, 1),
+        date(2026, 12, 15),
+        date(2026, 12, 29),
+    ]
+    assert _occurrences_in_period(template, "2026-12") == [
+        date(2026, 12, 1),
+        date(2026, 12, 15),
+        date(2026, 12, 29),
+    ]
+
+
+def test_weekly_anchor_weekday_matching_start_weekday_identical_to_none() -> None:
+    """anchor_weekday == start_date.weekday() matches unanchored scheduling."""
+    start = date(2026, 11, 17)  # Tuesday (weekday == 1)
+    unanchored = _stub(
+        BillFrequency.weekly,
+        "2026-11",
+        interval_count=2,
+        start_date=start,
+        anchor_weekday=None,
+        due_day=None,
+    )
+    anchored = _stub(
+        BillFrequency.weekly,
+        "2026-11",
+        interval_count=2,
+        start_date=start,
+        anchor_weekday=start.weekday(),
+        due_day=None,
+    )
+    for k in range(6):
+        assert _weekly_occurrence(anchored, k) == _weekly_occurrence(unanchored, k)
+    for period in ("2026-11", "2026-12", "2027-01"):
+        assert _occurrences_in_period(anchored, period) == _occurrences_in_period(
+            unanchored, period
+        )
+
+
+def test_occurrence_index_weekly_with_anchor() -> None:
+    """_occurrence_index stays exact for anchored series, including interval 1."""
+    fortnightly = _stub(
+        BillFrequency.weekly,
+        "2026-11",
+        interval_count=2,
+        start_date=date(2026, 11, 17),
+        anchor_weekday=6,
+        due_day=None,
+        max_occurrences=4,
+    )
+    assert _occurrence_index(fortnightly, date(2026, 11, 17)) == 0
+    assert _occurrence_index(fortnightly, date(2026, 12, 5)) == 0
+    assert _occurrence_index(fortnightly, date(2026, 12, 6)) == 1
+    assert _occurrence_index(fortnightly, date(2026, 12, 20)) == 2
+    assert _occurrence_index(fortnightly, date(2027, 1, 3)) == 3
+    assert _occurrence_index(fortnightly, date(2027, 1, 17)) == 4
+
+    # interval_count=1 with maximum shift=6 (Monday -> Sunday):
+    # k=0: Jan 5, k=1: Jan 18, k=2: Jan 25, k=3: Feb 1
+    weekly = _stub(
+        BillFrequency.weekly,
+        "2026-01",
+        interval_count=1,
+        start_date=date(2026, 1, 5),
+        anchor_weekday=6,
+        due_day=None,
+        max_occurrences=3,
+    )
+    assert _occurrence_index(weekly, date(2026, 1, 5)) == 0
+    assert _occurrence_index(weekly, date(2026, 1, 17)) == 0
+    assert _occurrence_index(weekly, date(2026, 1, 18)) == 1
+    assert _occurrence_index(weekly, date(2026, 1, 24)) == 1
+    assert _occurrence_index(weekly, date(2026, 1, 25)) == 2
+    assert _occurrence_index(weekly, date(2026, 2, 1)) == 3
+    assert _occurrences_in_period(weekly, "2026-01") == [
+        date(2026, 1, 5),
+        date(2026, 1, 18),
+        date(2026, 1, 25),
+    ]
+    assert _occurrences_in_period(weekly, "2026-02") == []
+
+
+def test_generate_next_instance_weekly_anchored(db_session) -> None:
+    """Paying Tue 17 Nov creates Sun 6 Dec (not Tue 1 Dec); paying 6 Dec creates 20 Dec."""
+    user = _make_user(db_session)
+    bill = _make_bill(
+        db_session,
+        user.id,
+        frequency=BillFrequency.weekly,
+        interval_count=2,
+        start_date=date(2026, 11, 17),
+        anchor_weekday=6,
+        due_day=None,
+        start_period="2026-11",
+    )
+    bill_id = bill.id
+    db_session.commit()
+
+    bill = db_session.get(BillTemplate, bill_id)
+    first_next = generate_next_instance(db_session, bill, date(2026, 11, 17))
+    assert first_next is not None
+    assert first_next.due_date == date(2026, 12, 6)
+    assert first_next.period == "2026-12"
+
+    first_next.status = PaymentStatus.paid
+    db_session.commit()
+
+    bill = db_session.get(BillTemplate, bill_id)
+    second_next = generate_next_instance(db_session, bill, date(2026, 12, 6))
+    assert second_next is not None
+    assert second_next.due_date == date(2026, 12, 20)
+    assert second_next.period == "2026-12"
+
+
+def test_generate_next_instance_phantom_row_guard(db_session) -> None:
+    """Paying 7 Jan when an upcoming row already exists at 15 Jan returns 15 Jan and creates none."""
+    user = _make_user(db_session)
+    bill = _make_bill(
+        db_session,
+        user.id,
+        frequency=BillFrequency.weekly,
+        interval_count=2,
+        start_date=date(2026, 12, 24),
+        due_day=None,
+        start_period="2026-12",
+    )
+    existing = _make_instance(
+        db_session,
+        bill.id,
+        "2027-01",
+        due_date=date(2027, 1, 15),
+        status=PaymentStatus.upcoming,
+    )
+    bill_id = bill.id
+    existing_id = existing.id
+    db_session.commit()
+
+    bill = db_session.get(BillTemplate, bill_id)
+    result = generate_next_instance(db_session, bill, date(2027, 1, 7))
+
+    assert result is not None
+    assert result.id == existing_id
+    assert result.due_date == date(2027, 1, 15)
+    assert db_session.query(PaymentInstance).filter_by(bill_id=bill_id).count() == 1
+
+
+def test_generate_next_instance_monthly_overdue_guard_returns_existing(
+    db_session,
+) -> None:
+    """Paying an overdue monthly row returns the next month's existing row and creates none."""
+    user = _make_user(db_session)
+    bill = _make_bill(
+        db_session,
+        user.id,
+        frequency=BillFrequency.monthly,
+        due_day=15,
+        start_period="2026-04",
+    )
+    existing_may = _make_instance(
+        db_session,
+        bill.id,
+        "2026-05",
+        due_date=date(2026, 5, 15),
+        status=PaymentStatus.upcoming,
+    )
+    bill_id = bill.id
+    existing_may_id = existing_may.id
+    db_session.commit()
+
+    bill = db_session.get(BillTemplate, bill_id)
+    result = generate_next_instance(db_session, bill, date(2026, 4, 15))
+
+    assert result is not None
+    assert result.id == existing_may_id
+    assert result.due_date == date(2026, 5, 15)
+    assert db_session.query(PaymentInstance).filter_by(bill_id=bill_id).count() == 1
