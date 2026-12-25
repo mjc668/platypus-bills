@@ -80,13 +80,20 @@ def validate_schedule(
     frequency: BillFrequency,
     interval_count: int,
     start_date: date | None,
+    anchor_weekday: int | None = None,
 ) -> str | None:
     """Return an error message when the effective schedule is invalid, else None.
 
     Callers must normalize `interval_count` to 1 for one_off bills before
-    validating. `start_date` is only meaningful for weekly bills.
+    validating. `start_date` and `anchor_weekday` are only meaningful for
+    weekly bills.
     """
     frequency = BillFrequency(frequency)
+    if anchor_weekday is not None:
+        if frequency != BillFrequency.weekly:
+            return "anchor_weekday is only supported for weekly bills"
+        if not 0 <= anchor_weekday <= 6:
+            return "anchor_weekday must be between 0 and 6"
     if frequency == BillFrequency.one_off:
         return None
     maximum = _INTERVAL_MAX[frequency]
@@ -128,6 +135,46 @@ def _due_date_for_period(period: str, due_day: int | None) -> date:
 def _step_weeks(start: date, interval: int, k: int) -> date:
     """The k-th weekly occurrence after `start`: start + 7*interval*k days."""
     return start + timedelta(days=7 * interval * k)
+
+
+def _weekly_occurrence(template: BillTemplate, k: int) -> date | None:
+    """The k-th weekly occurrence (0-based), or None without start_date.
+
+    When `anchor_weekday` is set (0=Mon..6=Sun), occurrence 0 stays on
+    `start_date` and each k >= 1 occurrence is shifted forward 0–6 days to
+    land on `anchor_weekday`.
+    """
+    start = template.start_date
+    if start is None:
+        return None
+    if k <= 0:
+        return start
+    candidate = _step_weeks(start, template.interval_count, k)
+    if template.anchor_weekday is None:
+        return candidate
+    shift = (template.anchor_weekday - candidate.weekday()) % 7
+    return candidate + timedelta(days=shift)
+
+
+def _first_weekly_index_on_or_after(template: BillTemplate, target: date) -> int | None:
+    """Smallest k >= 0 with `_weekly_occurrence(template, k) >= target`."""
+    start = template.start_date
+    if start is None:
+        return None
+    if target <= start:
+        return 0
+    step_days = 7 * template.interval_count
+    delta = (target - start).days
+    # occurrence(k) >= start + step_days*k, so ceil(delta / step_days) is an
+    # upper bound that overshoots by at most 1 (shift <= 6 < step_days).
+    k = -(-delta // step_days)
+    while k > 0:
+        prev = _weekly_occurrence(template, k - 1)
+        assert prev is not None
+        if prev < target:
+            break
+        k -= 1
+    return k
 
 
 def _step_months(template: BillTemplate) -> int:
@@ -173,9 +220,21 @@ def _occurrence_index(
     if template.frequency == BillFrequency.one_off:
         return 0
     if template.frequency == BillFrequency.weekly:
-        if template.start_date is None:
+        start = template.start_date
+        if start is None:
             return 0
-        return (due_date - template.start_date).days // (7 * template.interval_count)
+        step_days = 7 * template.interval_count
+        delta = (due_date - start).days
+        if delta < 0:
+            return delta // step_days
+        k = delta // step_days
+        while k > 0:
+            occ = _weekly_occurrence(template, k)
+            assert occ is not None
+            if occ <= due_date:
+                break
+            k -= 1
+        return k
 
     # Use explicit/resolved anchor (YYYY-MM) when available.
     # Falls back to created_at UTC month for rows predating the column.
@@ -234,16 +293,15 @@ def _weekly_occurrences_in_period(template: BillTemplate, period: str) -> list[d
     if start > last_day:
         return []
 
-    step_days = 7 * template.interval_count
-    # First k with start + step*k >= first_day (k >= 0).
-    delta = (first_day - start).days
-    k = max(0, -(-delta // step_days))
+    k = _first_weekly_index_on_or_after(template, first_day)
+    if k is None:
+        return []
     occurrences: list[date] = []
-    current = _step_weeks(start, template.interval_count, k)
-    while current <= last_day:
+    current = _weekly_occurrence(template, k)
+    while current is not None and current <= last_day:
         occurrences.append(current)
         k += 1
-        current = _step_weeks(start, template.interval_count, k)
+        current = _weekly_occurrence(template, k)
     return occurrences
 
 
@@ -457,10 +515,29 @@ def generate_next_instance(
     if template.frequency == BillFrequency.one_off:
         return None
 
+    # Before creating anything, check whether a non-deleted, non-paid instance
+    # already exists after the paid occurrence — if so, it is the next payment.
+    existing_later = (
+        db.query(PaymentInstance)
+        .filter(
+            PaymentInstance.bill_id == template.id,
+            PaymentInstance.is_deleted.is_(False),
+            PaymentInstance.status != PaymentStatus.paid,
+            PaymentInstance.due_date > paid_due_date,
+        )
+        .order_by(PaymentInstance.due_date.asc(), PaymentInstance.id.asc())
+        .first()
+    )
+    if existing_later:
+        return existing_later
+
     if template.frequency == BillFrequency.weekly:
-        if template.start_date is None:
+        k = _first_weekly_index_on_or_after(template, paid_due_date + timedelta(days=1))
+        if k is None:
             return None
-        next_due_date = paid_due_date + timedelta(days=7 * template.interval_count)
+        next_due_date = _weekly_occurrence(template, k)
+        if next_due_date is None:
+            return None
     else:
         next_period = _next_period(
             paid_due_date.strftime("%Y-%m"),
@@ -472,18 +549,6 @@ def generate_next_instance(
     anchor = _resolve_start_period(db, template)
     if _cap_reached(template, next_due_date, anchor=anchor):
         return None
-
-    if template.frequency != BillFrequency.weekly:
-        existing_period = (
-            db.query(PaymentInstance)
-            .filter(
-                PaymentInstance.bill_id == template.id,
-                PaymentInstance.period == next_period,
-            )
-            .first()
-        )
-        if existing_period:
-            return existing_period
 
     # idempotent: skip if already exists
     existing = (
@@ -601,11 +666,8 @@ def _next_active_occurrence(
         )
         return _due_date_for_period(resolved_anchor, template.due_day)
     if template.frequency == BillFrequency.weekly:
-        if template.start_date is None:
-            return None
-        return _first_occurrence_on_or_after(
-            template.start_date, template.interval_count, today
-        )
+        k = _first_weekly_index_on_or_after(template, today)
+        return _weekly_occurrence(template, k) if k is not None else None
     period = _first_active_period_on_or_after(template, today, anchor=anchor)
     return _due_date_for_period(period, template.due_day) if period else None
 
@@ -627,6 +689,7 @@ def _reanchor_for_cap(
     if remaining <= 0:
         return []
     if template.frequency == BillFrequency.weekly:
+        # Keep anchor_weekday; dates[0] is on-grid so the shift becomes 0.
         template.start_date = dates[0]
     template.start_period = period
     template.max_occurrences = remaining
@@ -807,11 +870,12 @@ def recompute_weekly_instances(db: Session, template: BillTemplate, today: date)
     if not instances:
         return 0
 
-    first_due = _first_occurrence_on_or_after(
-        template.start_date, template.interval_count, today
-    )
+    k0 = _first_weekly_index_on_or_after(template, today)
+    if k0 is None:
+        return 0
     for index, instance in enumerate(instances):
-        new_due_date = _step_weeks(first_due, template.interval_count, index)
+        new_due_date = _weekly_occurrence(template, k0 + index)
+        assert new_due_date is not None
         instance.due_date = new_due_date
         instance.period = new_due_date.strftime("%Y-%m")
     return len(instances)
